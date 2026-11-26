@@ -49,6 +49,7 @@ import {
   applyPatches,
   arrowHeadMetrics,
   arrowHeadPoints,
+  expandMoveIdsForTermCards,
   findMarqueeSelection,
   findSnapTarget,
   movePatches,
@@ -694,11 +695,15 @@ const CanvasElements = memo(function CanvasElements({ mode }: ElementLayerProps)
       const wasSelected = selected.includes(elementId);
       if (!wasSelected) selectionActions.setElements([elementId]);
       const ids = wasSelected ? selected : [elementId];
+      // P1c R3：拖动词条卡时带上中心点落在卡内的文字；选择集本身不加入这些文字。
+      const primary = elements.find((item) => item.id === elementId);
+      const moveIds =
+        primary?.type === 'termCard' ? expandMoveIdsForTermCards(elements, ids) : ids;
       updateInteraction({
         kind: 'move',
         pointerId: event.pointerId,
         start: point,
-        elementIds: ids,
+        elementIds: moveIds,
         primaryId: elementId,
         dx: 0,
         dy: 0,

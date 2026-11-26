@@ -131,6 +131,7 @@ export type ElementType = 'image' | 'text' | 'arrow' | 'termCard';
 
 /** 所有元素共有的字段；x/y 为左上角画布坐标，z 越大越靠上。 */
 export interface ElementBase {
+  aiOrigin?: { model: string; at: IsoDateTime; confidence: number };
   id: Id;
   type: ElementType;
   x: number;
@@ -261,8 +262,9 @@ export interface ChecklistTemplate {
   items: TemplateItem[];
 }
 
-/** `设置.json`，只放数据版本号等最小字段（R2、R11）。 */
+/** 面向渲染层的设置；凭据仅在主进程的磁盘设置中保存。 */
 export interface AppSettings {
+  ai: import('./ai').AiSettings & { hasKey: boolean };
   dataVersion: number;
   schemaVersion: number;
   createdAt: IsoDateTime;

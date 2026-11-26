@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-25T12:50:34.146Z",
+  "startedAt": "2026-11-26T13:51:35.525Z",
   "passed": 5,
   "failed": 0,
   "results": [
@@ -33,7 +33,7 @@
       "name": "空名称 disabled；新建并插入落卡",
       "status": "pass",
       "detail": {
-        "name": "P6弹窗词条1795611029448",
+        "name": "P6弹窗词条1795701092091",
         "cardsBefore": 0,
         "cardsAfter": 1,
         "termsBefore": 3

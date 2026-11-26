@@ -6,6 +6,7 @@
  * - 失败：`{ ok: false, error: { code, message, detail? } }`
  */
 
+import type { Recognition, SettingsUpdate } from './ai';
 import type {
   AppSettings,
   CanvasDoc,
@@ -225,7 +226,12 @@ export interface QwsApi {
     getAll(): Promise<ApiResult<ChecklistTemplate[]>>;
     save(template: ChecklistTemplate): Promise<ApiResult<ChecklistTemplate>>;
   };
+  ai: {
+    recognize(characterId: string, elementId: string, refresh: boolean): Promise<ApiResult<Recognition>>;
+    cancel(characterId: string, elementId: string): Promise<ApiResult<null>>;
+  };
   settings: {
+    save(input: SettingsUpdate): Promise<ApiResult<AppSettings>>;
     get(): Promise<ApiResult<AppSettings>>;
   };
   export: {

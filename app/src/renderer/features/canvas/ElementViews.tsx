@@ -60,11 +60,9 @@ export const ImageElementView = memo(function ImageElementView({
   selected,
 }: ElementViewProps) {
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-    setLoaded(false);
   }, [element.id, element.type === 'image' ? element.fileName : '']);
 
   if (element.type !== 'image') return null;
@@ -93,11 +91,10 @@ export const ImageElementView = memo(function ImageElementView({
         </div>
       ) : (
         <img
-          className={`qws-canvas-image__img${loaded ? ' is-loaded' : ''}`}
+          className="qws-canvas-image__img"
           src={url}
           alt={element.originalName || element.fileName}
           draggable={false}
-          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
         />
       )}
@@ -199,7 +196,7 @@ export const ArrowElementView = memo(function ArrowElementView({
         style={{ left: element.end.x, top: element.end.y, backgroundColor: color }}
       />
 
-      {element.label.trim() !== '' ? (
+      {element.aiOrigin ? null : element.label.trim() !== '' ? (
         <span
           className="qws-canvas-arrow__label"
           style={{ left: mid.x, top: mid.y - 8 }}

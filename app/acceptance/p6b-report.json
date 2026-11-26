@@ -1,0 +1,77 @@
+{
+  "startedAt": "2026-11-26T13:56:41.269Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-p6b-e2e",
+  "passed": 7,
+  "failed": 0,
+  "results": [
+    {
+      "name": "右栏折叠：36px 竖条、画布变宽、无横滚、刷新保持",
+      "status": "pass",
+      "detail": {
+        "expanded": 320,
+        "collapsed": 36,
+        "canvasDelta": 284
+      }
+    },
+    {
+      "name": "折叠前 P2 草稿 flush：输入后立即折叠，文字不丢",
+      "status": "pass",
+      "detail": {
+        "marker": "P6b折叠草稿-1795701384235",
+        "persisted": true
+      }
+    },
+    {
+      "name": "图片白屏修复：冷启动图片可见",
+      "status": "pass",
+      "detail": {
+        "complete": true,
+        "naturalWidth": 320,
+        "opacity": "1",
+        "missing": false
+      }
+    },
+    {
+      "name": "新建词条卡默认低于所有现有元素",
+      "status": "pass",
+      "detail": {
+        "cardZ": 0,
+        "otherMinZ": 1
+      }
+    },
+    {
+      "name": "拖动词条卡带卡内文字 + 一次撤销",
+      "status": "pass",
+      "detail": {
+        "beforeZ": 10,
+        "minOtherZ": 1,
+        "after": {
+          "x": 140,
+          "y": 130
+        }
+      }
+    },
+    {
+      "name": "AI 未启用：画布仅禁用「识别标签」+ 去设置，无「AI 设置」",
+      "status": "pass",
+      "detail": {
+        "disabled": true,
+        "text": "识别标签",
+        "hasAiSettings": false,
+        "link": {
+          "text": "去设置",
+          "href": "#/settings"
+        }
+      }
+    },
+    {
+      "name": "设置页：非法 URL 中文提示、保存回显、key 留空/清除、渲染层无 key",
+      "status": "pass",
+      "detail": {
+        "invalidError": "保存失败：请输入有效的服务地址",
+        "baseUrl": "https://api.example.test/v1",
+        "hasKey": false
+      }
+    }
+  ]
+}

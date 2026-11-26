@@ -864,6 +864,39 @@ export function nextZ(elements: readonly CanvasElement[]): number {
   return elements.reduce((max, element) => Math.max(max, element.z), 0) + 1;
 }
 
+/** 词条卡默认放底层：低于画布上所有现有元素；空画布为 0。 */
+export function bottomZ(elements: readonly CanvasElement[]): number {
+  if (elements.length === 0) return 0;
+  return elements.reduce((min, element) => Math.min(min, element.z), Number.POSITIVE_INFINITY) - 1;
+}
+
+/**
+ * 拖动词条卡时，把中心点落在任一张被选词条卡包围盒内（含边界）的文本一起移动。
+ * 只扩 text，不扩图片 / 箭头 / 其它词条卡；结果去重并保持原顺序。
+ */
+export function expandMoveIdsForTermCards(
+  elements: readonly CanvasElement[],
+  elementIds: readonly string[],
+): string[] {
+  const selected = new Set(elementIds);
+  const cardBounds = elements
+    .filter((element) => selected.has(element.id) && element.type === 'termCard')
+    .map((element) => elementBounds(element));
+  if (cardBounds.length === 0) return elementIds as string[];
+
+  const result = [...elementIds];
+  const seen = new Set(elementIds);
+  for (const element of elements) {
+    if (element.type !== 'text' || seen.has(element.id)) continue;
+    const bounds = elementBounds(element);
+    const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    if (!cardBounds.some((card) => pointInsideBounds(center, card))) continue;
+    result.push(element.id);
+    seen.add(element.id);
+  }
+  return result;
+}
+
 /* ------------------------------------------------------------------ */
 /* 框选 / 放置 / 初始尺寸                                              */
 /* ------------------------------------------------------------------ */

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AI_DEFAULTS } from '../../shared/ai';
 import type { QwsApi } from '../../shared/ipc';
 import type { CanvasDoc, CharacterMeta } from '../../shared/types';
 import {
@@ -120,10 +121,12 @@ function createApi(): QwsApi {
         throw new Error('未使用');
       },
     },
+    ai: { recognize: async () => {throw Error()}, cancel:async () => ({ok:true,data:null}) },
     settings: {
+      save: async () => {throw Error()},
       get: async () => ({
         ok: true,
-        data: { dataVersion: 1, schemaVersion: 1, createdAt: '2026-11-24T00:00:00.000Z' },
+        data: { ai:{...AI_DEFAULTS,hasKey:false}, dataVersion: 1, schemaVersion: 1, createdAt: '2026-11-24T00:00:00.000Z' },
       }),
     },
     export: {

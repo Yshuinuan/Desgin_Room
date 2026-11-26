@@ -36,6 +36,7 @@ import {
   buildMoveResult,
   buildResizeResult,
   buildTextResult,
+  bottomZ,
   COPY_OFFSET,
   DEFAULT_ARROW_COLOR_INDEX,
   DEFAULT_ARROW_STROKE_WIDTH,
@@ -408,7 +409,7 @@ export function addTermCard(termId: string): string | null {
     y: Math.round(position.y),
     width: size.width,
     height: size.height,
-    z: nextZ(state.doc.elements),
+    z: bottomZ(state.doc.elements),
     termId,
   };
   commitElements([...state.doc.elements, element]);

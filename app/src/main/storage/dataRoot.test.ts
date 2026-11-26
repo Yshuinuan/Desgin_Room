@@ -36,7 +36,7 @@ describe('数据根目录（R2）', () => {
     expect(result.error).toBeUndefined();
     expect(result.warnings).toEqual([]);
     expect(result.settings?.dataVersion).toBe(1);
-    expect(result.settings?.schemaVersion).toBe(1);
+    expect(result.settings?.schemaVersion).toBe(2);
 
     const second = await ensureDataRoot(root);
     expect(second.settings?.createdAt).toBe(result.settings?.createdAt);

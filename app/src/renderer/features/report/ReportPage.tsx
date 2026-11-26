@@ -51,6 +51,7 @@ function ReportPageContent() {
   const termError = useTermStore((state) => state.error);
   const { message: loadError, path: loadErrorPath } = useCharacterLoadError();
 
+  const [markAiInReport, setMarkAiInReport] = useState(true);
   const [dataVersion, setDataVersion] = useState<number>(DATA_VERSION);
 
   useEffect(() => {
@@ -76,7 +77,10 @@ function ReportPageContent() {
     void (async () => {
       try {
         const result = await getQws().settings.get();
-        if (!cancelled && result.ok) setDataVersion(result.data.dataVersion);
+        if (!cancelled && result.ok) {
+          setDataVersion(result.data.dataVersion);
+          setMarkAiInReport(result.data.ai.markAiInReport);
+        }
       } catch {
         // 读取失败用默认 DATA_VERSION，不影响报告。
       }
@@ -90,10 +94,10 @@ function ReportPageContent() {
   const computed = useMemo(() => {
     if (!meta || !doc) return null;
     return {
-      report: buildReport({ meta, doc, terms }),
+      report: buildReport({ meta, doc, terms, markAiInReport }),
       generatedAt: new Date(),
     };
-  }, [meta, doc, terms]);
+  }, [meta, doc, terms, markAiInReport]);
 
   if (!characterId) {
     return (

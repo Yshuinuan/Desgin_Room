@@ -1,6 +1,6 @@
 {
   "name": "qiwu-collection-room",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "奇物收藏室 · 本地单人使用的二次元角色拆解工作台",
   "author": "奇物收藏室",
@@ -11,6 +11,7 @@
     "start": "node scripts/start.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
+    "test:ai-ui": "node scripts/test-ai-runner.cjs",
     "test:watch": "vitest",
     "build": "npm run build:electron && npm run build:renderer",
     "build:electron": "tsc -p tsconfig.electron.json",

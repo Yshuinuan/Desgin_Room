@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
-import { Diamond, Search } from 'lucide-react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Diamond, Search, Settings } from 'lucide-react';
 
 import { APP_NAME } from '../../shared/constants';
 import { CharacterSwitcher } from '../features/home/CharacterSwitcher';
@@ -10,10 +10,12 @@ function navClass({ isActive }: { isActive: boolean }): string {
   return `qws-topbar__nav-link${isActive ? ' is-active' : ''}`;
 }
 
-/** 顶栏 44px（R12）：应用名、首页/词条库导航、角色切换插槽、搜索插槽。 */
+/** 顶栏 44px（R12）：应用名、首页/词条库导航、角色切换插槽、搜索与设置入口。 */
 export function TopBar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
+  const onSettings = location.pathname === '/settings';
 
   return (
     <>
@@ -41,6 +43,24 @@ export function TopBar() {
         >
           <Search size={14} aria-hidden="true" />
           搜索
+        </button>
+        <button
+          type="button"
+          className="qws-topbar__search"
+          aria-label="设置"
+          title="设置"
+          aria-current={onSettings ? 'page' : undefined}
+          style={
+            onSettings
+              ? {
+                  borderColor: 'var(--qws-color-accent)',
+                  color: 'var(--qws-color-accent-strong)',
+                }
+              : undefined
+          }
+          onClick={() => navigate('/settings')}
+        >
+          <Settings size={14} aria-hidden="true" />
         </button>
       </header>
       <SearchOverlay open={searchOpen} onOpenChange={setSearchOpen} />

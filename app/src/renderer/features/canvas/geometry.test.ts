@@ -24,9 +24,11 @@ import {
   buildMoveResult,
   buildResizeResult,
   buildTextResult,
+  bottomZ,
   DEFAULT_ARROW_COLOR_INDEX,
   DEFAULT_ARROW_STROKE_WIDTH,
   duplicateElements,
+  expandMoveIdsForTermCards,
   findMarqueeSelection,
   findSnapTarget,
   fitImageSize,
@@ -477,6 +479,59 @@ describe('层级', () => {
   it('nextZ 取最大值 +1', () => {
     expect(nextZ(base)).toBe(5);
     expect(nextZ([])).toBe(1);
+  });
+
+  it('bottomZ 取最小值 -1；空画布为 0', () => {
+    expect(bottomZ(base)).toBe(0);
+    expect(bottomZ([image('x', 0, 0, 10, 10, -3), image('y', 0, 0, 10, 10, 8)])).toBe(-4);
+    expect(bottomZ([])).toBe(0);
+  });
+});
+
+describe('拖词条卡带动卡内文字（P1c R3）', () => {
+  const cardA = card('card-a', 100, 100, 5); // 100..300 × 100..200
+  const cardB = card('card-b', 250, 150, 6); // 250..450 × 150..250
+  const inside = text('inside', 150, 120, 100, 40, 1); // 中心 (200,140) 在 A 内
+  const boundary = text('boundary', 40, 140, 120, 20, 2); // 中心 (100,150) 在 A 左边界
+  const outside = text('outside', 0, 0, 100, 20, 3); // 中心 (50,10) 卡外
+  const inBOnly = text('in-b', 330, 180, 40, 40, 4); // 中心 (350,200) 只在 B 内
+  const imageA = image('img', 120, 110, 20, 20, 7); // 中心在 A 内，但图片不扩
+  const line = arrow('arrow', { x: 150, y: 130 }, { x: 250, y: 180 }, 8);
+  const elements: CanvasElement[] = [
+    cardA,
+    cardB,
+    inside,
+    boundary,
+    outside,
+    inBOnly,
+    imageA,
+    line,
+  ];
+
+  it('中心在卡内 / 边界上的文字被带上，卡外不带', () => {
+    const ids = expandMoveIdsForTermCards(elements, ['card-a']);
+    expect(ids).toEqual(['card-a', 'inside', 'boundary']);
+  });
+
+  it('多卡取并集并去重', () => {
+    const ids = expandMoveIdsForTermCards(elements, ['card-a', 'card-b']);
+    expect(ids).toEqual(['card-a', 'card-b', 'inside', 'boundary', 'in-b']);
+  });
+
+  it('只扩文字，不扩图片 / 箭头 / 其它词条卡', () => {
+    const ids = expandMoveIdsForTermCards(elements, ['card-a']);
+    expect(ids.includes('img')).toBe(false);
+    expect(ids.includes('arrow')).toBe(false);
+  });
+
+  it('文字已在选择集时不重复；无词条卡时原样返回', () => {
+    expect(expandMoveIdsForTermCards(elements, ['card-a', 'inside'])).toEqual([
+      'card-a',
+      'inside',
+      'boundary',
+    ]);
+    const selected = ['inside', 'img'];
+    expect(expandMoveIdsForTermCards(elements, selected)).toBe(selected);
   });
 });
 

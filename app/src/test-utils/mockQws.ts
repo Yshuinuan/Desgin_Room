@@ -1,5 +1,6 @@
 /** 渲染层 store 单测用的 window.qws 桩。 */
 
+import { AI_DEFAULTS } from '../shared/ai';
 import type { QwsApi } from '../shared/ipc';
 import type { CanvasDoc, CharacterMeta } from '../shared/types';
 
@@ -104,10 +105,12 @@ export function createMockQws(configure?: (api: QwsApi) => void): QwsApi {
         throw new Error('mock: templates.save 未实现');
       },
     },
+    ai: { recognize: async () => {throw Error()}, cancel:async () => ({ok:true,data:null}) },
     settings: {
+      save: async () => {throw Error()},
       get: async () => ({
         ok: true,
-        data: { dataVersion: 1, schemaVersion: 1, createdAt: '2026-11-24T00:00:00.000Z' },
+        data: { ai:{...AI_DEFAULTS,hasKey:false}, dataVersion: 1, schemaVersion: 1, createdAt: '2026-11-24T00:00:00.000Z' },
       }),
     },
     export: {

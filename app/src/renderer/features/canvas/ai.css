@@ -1,0 +1,80 @@
+.ai-preview-scroll {
+  overflow: auto;
+  max-height: 50vh;
+  background: var(--qws-color-surface-3);
+}
+.ai-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.ai-zoom input {
+  min-width: 0;
+  flex: 1;
+}
+.ai-review fieldset {
+  min-width: 0;
+}
+.ai-settings {
+  display: grid;
+  gap: 12px;
+}
+.ai-settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.ai-review fieldset {
+  border: 0;
+  max-height: 54vh;
+  overflow: auto;
+  padding: 4px;
+}
+.ai-review section {
+  padding: 8px;
+  border: 1px solid transparent;
+  margin: 6px 0;
+}
+.ai-review section.active {
+  border-color: currentColor;
+}
+.ai-review input,
+.ai-review select {
+  max-width: 100%;
+}
+.ai-preview {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  cursor: crosshair;
+}
+.ai-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 50vh;
+  width: auto;
+  height: auto;
+}
+.ai-box,
+.ai-tip {
+  position: absolute;
+  pointer-events: none;
+}
+.ai-box {
+  border: 2px solid #ec853b;
+}
+.ai-tip {
+  width: 24px;
+  height: 24px;
+  transform: translateY(-100%);
+}
+.ai-review section p {
+  margin: 5px 0;
+}

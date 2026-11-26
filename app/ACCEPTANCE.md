@@ -1,9 +1,9 @@
 # 奇物收藏室 · 验收记录
 
-> 版本：1.0.2 ｜ 验收日期：2026-11-25 ｜ 执行：P6
+> 版本：1.0.3 ｜ 验收日期：2026-11-26 ｜ 执行：P6b
 > 被测程序：`release/win-unpacked/奇物收藏室.exe`（electron-builder 打包产物）；安装包另测。
 > 原始证据目录：`app/acceptance/`（从项目 `.p6` 验收输出复制；结构化 JSON + 截图 + 导出样例）。
-> 结论：**01 §15 的 25 条全部通过；01 §13 异常表覆盖项全部通过；1.0.2 的箭头增强 / 旧数据兼容 / 词条弹窗指针守卫回归通过；1.0.1 的 IME / 弹层焦点回归保持通过**。未通过项 0 条。
+> 结论：**01 §15 的 25 条全部通过；01 §13 异常表覆盖项全部通过；1.0.3 的右栏折叠 / P1c 画布修复 / P4b 设置页 / AI 离线模块回归通过；1.0.1 IME/焦点、1.0.2 箭头/弹窗回归保持通过。真实 AI 接口未测（无 key/网络），已在 §0.3 标注。**
 
 ## 0. 环境与命令
 
@@ -22,7 +22,8 @@
 | 命令 | 结果 |
 |---|---|
 | `npm run typecheck` | 通过（渲染层 + 主进程两套 tsconfig） |
-| `npm test` | 通过：25 个测试文件 / **313** 个用例 |
+| `npm test` | 通过：30 个测试文件 / **357** 个用例 |
+| `npm run test:ai-ui` | 通过（隐藏 Electron + 临时角色库 + 固定 mock fetch，不接真实服务） |
 | `npm run build` | 通过：`dist/` + `dist-electron/` |
 | `npm run package` | 通过：NSIS + `win-unpacked/`，输出 `release/` |
 | 生产包冒烟 | 4 条路由 + 未知路由兜底 + partition 查询参数；console error 0 |
@@ -109,6 +110,42 @@
 - 生产冒烟（安装后）：6 步路由 / 查询参数 / 未知路由兜底，console error 0。
 - `typecheck` / `test`（25 文件 / 313 用例）/ `build` / `package` 全部通过。
 
+## 0.3 1.0.3 回归（右栏折叠 / P1c / P4b / AI 离线）
+
+### AC1–AC8（P6b）
+
+| # | 验收 | 结果 | 证据 |
+|---|---|---|---|
+| AC1 | 右栏可折叠为 36px 竖条、可展开；画布/划分两态、刷新保持 | **通过**：展开 320 / 折叠 36；两态均保持；reload 后仍折叠 | [p6b-report.json](acceptance/p6b-report.json)、[fold-collapsed.png](acceptance/fold-collapsed.png) |
+| AC2 | 折叠后画布变宽、无横滚；顶部/左树/状态条正常 | **通过**：画布 +284px；`scrollWidth <= clientWidth`；顶部/状态条高度不变；划分树 240 | 同上 |
+| AC3 | 图片白屏修复；词条卡底层与拖卡带字符合 P1c | **通过**：冷启动图片 `naturalWidth=320`、opacity 1；新建词条卡 z 低于所有现有元素；卡内文字随卡移动、卡外图片不动、撤销一次回位 | [p6b-report.json](acceptance/p6b-report.json)、[image-visible.png](acceptance/image-visible.png) |
+| AC4 | AI 设置只在 `/settings`；画布仅「识别标签」；未启用有引导 | **通过**：画布无「AI 设置」，未启用禁用 + 去 `/settings` 链接 | 同上 |
+| AC5 | 设置保存/回显/key 语义；渲染层拿不到 key | **通过**：非法 URL 中文提示；保存回显；key 留空保留、填写更新、清除生效；`settings.get()` 无 apiKey | 同上、[settings-page.png](acceptance/settings-page.png) |
+| AC6 | AI 模块单测/报告标记/缓存逻辑通过；真实接口未测则标注 | **通过（离线）**：30 文件 / 357 用例；`test:ai-ui` 识图、候选、落地、缓存、报告 Markdown 全过；**真实服务未测** | [ai-ui.txt](acceptance/ai-ui.txt) |
+| AC7 | 25 条验收 + IME/焦点回归；1.0.3 可装可卸 | **通过**：25 条 27/27；IME 13/13；焦点 4/4；安装/卸载实测 | [acceptance-report.json](acceptance/acceptance-report.json)、[install-report.json](acceptance/install-report.json) |
+| AC8 | README/ACCEPTANCE 与实测一致；工作区干净、统一 commit | **通过**：见文末 git 状态；单一 P6b commit | git log |
+
+### 右栏折叠 / P1c / P4b 细节
+
+- **折叠**：`qws.inspector.collapsed=1` 时仅挂载 36px rail（图标 + 竖排「检查器」），检查器内容不挂载；展开按钮与收起按钮都有 `aria-label` / `aria-expanded` / `aria-controls`；折叠/展开不产生撤销记录。
+- **折叠前草稿**：在容器备注输入后 100ms 内折叠，组件 unmount flush 生效，重读 `画布.json` 备注仍是最后输入（`P6b折叠草稿-...`）。
+- **图片**：`ElementViews` 不再用 `onLoad`/`loaded` 门控；图片可见、缺失占位仍正常。
+- **词条卡**：新建 card z 低于现有元素；拖动卡时卡内文字一起动；卡外图片不动；Ctrl+Z 一次回位。- **设置页**：顶栏齿轮 → `/settings`；非法地址显示「请输入有效的服务地址」；渲染层拿不到 apiKey，磁盘 `设置.json` 中 key 语义正确。
+- **AI 未启用**：画布仅禁用「识别标签」+ `/settings` 链接，无画布内设置入口。
+
+### 1.0.3 全量回归
+
+- 25 条验收在 1.0.3 打包产物上重跑：27 / 27 检查块通过（含 AC1/6/7/14–20/24–25）。
+- IME 13 / 13、弹层焦点 4 / 4、箭头 3 / 3、词条弹窗 5 / 5 保持通过。
+- 生产冒烟（安装后）：6 步路由 / 查询参数 / 未知路由，console error 0。
+- `typecheck` / `test`（30 文件 / 357 用例）/ `build` / `package` 全部通过。
+
+### 未测项（诚实标注）
+
+- **真实 AI 服务接口未测**：没有用户 key，且不接外网；请求成功 / 401 / 限流 / 超时 / 服务端错误只由 `main/ai/recognition.test.ts` 的 mock 覆盖。真实识别质量、真实模型返回、真实网络代理行为均未验证。
+- **AI 图片隐私**：启用后用户主动识别会把图片发到所配置服务；本轮未做网络抓包/隐私审计。
+- **真实 IME 候选窗**：IME 回归用 CDP `Input.imeSetComposition` + 键盘事件，不是人工在真实输入法中选词；建议用户用自己输入法走一遍。
+
 ## 1. 01 §15 的 25 条验收
 
 | # | 验收原文 | 实际操作（最短路径） | 实测结果 | 证据 | 处理 |
@@ -126,7 +163,7 @@
 | 11 | 划分状态下无法新增、删除、移动元素。 | 划分态拖图片、按 Delete、检查工具条 | **通过**；元素数 / 坐标不变，工具条无「选图 / 加文本」 | `acceptance/acceptance-report.json` AC11 | 无 |
 | 12 | 勾 7 项，显示 `7/10`；再加一项没勾，变 `7/11`。 | 巫女服清单勾第 7 项 → 读取计数；新增一项未勾 | **通过**；`6/10 → 7/10 → 7/11`，JSON 清单 11 项 / 7 勾 | `acceptance/acceptance-report.json` AC12 | 无 |
 | 13 | 改全局模板后，已建类别的清单不变。 | 编辑全局模板加「模板新增项」并保存；新建「模板新类别」 | **通过**；已建类别仍 11 项且无新模板项；新类别含「模板新增项」 | `acceptance/acceptance-report.json` AC13 | 无 |
-| 14 | 拖类别顺序，报告章序跟着变；拖容器顺序，节序跟着变。 | 报告页把「动作」章拖到「外衣」前；把「腰部」节拖到「上衣层」前 | **通过**；报告章序变 `动作 → 外衣 → 备用`；节序变 `腰部 → 上衣层`；`category.order` / `container.order` 已写回 | `acceptance/acceptance-report.json` AC14；`acceptance/export/报告-验收·报告-20261125.md`（首章为动作） | 无；按确认的全局章序 / 组内节序口径 |
+| 14 | 拖类别顺序，报告章序跟着变；拖容器顺序，节序跟着变。 | 报告页把「动作」章拖到「外衣」前；把「腰部」节拖到「上衣层」前 | **通过**；报告章序变 `动作 → 外衣 → 备用`；节序变 `腰部 → 上衣层`；`category.order` / `container.order` 已写回 | `acceptance/acceptance-report.json` AC14；`acceptance/export/报告-验收·报告-20261126.md`（首章为动作） | 无；按确认的全局章序 / 组内节序口径 |
 | 15 | 同一张图被两章用到，两章都完整贴出。 | 报告夹具同一图在「外衣」两节；读报告 figure | **通过**；两节各完整贴出，共 2 个 figure，不是引用缩写 | `acceptance/acceptance-report.json` AC15/16/9 | 无 |
 | 16 | 未归档元素出现在报告末尾的「未归档」章，且数量与画布上的提示一致。 | 报告夹具 1 个未归档文字；读报告与状态条 | **通过**；报告「共 1 个」，画布状态条「未归档 1」 | `acceptance/acceptance-report.json` AC15/16/9 | 无 |
 | 17 | 导出的 Markdown 用别的编辑器打开，图片能显示、文字不乱码。 | 报告页「导出 Markdown」→ 读 .md 与 assets | **通过**；UTF-8 中文正常，`assets/` 相对路径，图片文件均存在且非空；样例见证据 | `acceptance/export/`、`acceptance/ac17-export.png` | 验收用 `QWS_EXPORT_DIR` 固定目录，跳过系统目录框 |
@@ -143,7 +180,7 @@
 
 | 情况 | 实测 | 结果 | 证据 |
 |---|---|---|---|
-| 图片文件被外部删掉 | 画布显示占位 + 原文件名；报告显示「图片缺失」；导出正文留占位且不中断 | 通过 | `acceptance/acceptance-report.json` EX2；`acceptance/export/报告-验收·缺图-20261125.md` |
+| 图片文件被外部删掉 | 画布显示占位 + 原文件名；报告显示「图片缺失」；导出正文留占位且不中断 | 通过 | `acceptance/acceptance-report.json` EX2；`acceptance/export/报告-验收·缺图-20261126.md` |
 | 词条还有引用时要删 | 拒绝并显示「还有 1 处引用」；删卡后可删 | 通过 | AC19 |
 | 删类别 | 弹层二选一，默认「容器保留但不绑类别」；容器保留为未分类，元素不删；可撤销 | 通过 | `acceptance/acceptance-report.json` EX3 |
 | 角色重名 | 允许，创建表单提示「已有同名角色，仍可创建」 | 通过（单测 + 首页表单实现） | `src/renderer/features/home/homeModel.test.ts` |
@@ -192,8 +229,8 @@
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| 安装包 | `app/release/奇物收藏室-Setup-1.0.2.exe`，124,434,214 字节，SHA256 `F87530722D428AB8BEB05F6573921B5C0DE6A3696AF95DFB02790170F3810255` | `acceptance/install-report.json` |
-| 安装 | `/S /D=E:\qws-install-test-102` 退出码 0；安装目录含 `奇物收藏室.exe` 与卸载器 | 同上 |
+| 安装包 | `app/release/奇物收藏室-Setup-1.0.3.exe`，124,445,400 字节，SHA256 `D5C86D7671AFC330B65B3F1E2E34BBF045474F0EB16FA1D84E8429E71363F935` | `acceptance/install-report.json` |
+| 安装 | `/S /D=E:\qws-install-test-103` 退出码 0；安装目录含 `奇物收藏室.exe` 与卸载器 | 同上 |
 | 安装后启动 | 4 条路由 + 未知路由冒烟全通，console error 0 | `acceptance/smoke-report.json`、`acceptance/smoke-home.png` || 卸载 | `/S` 退出码 0；安装目录删除；开始菜单 / 桌面快捷方式与卸载注册项已移除 | 同上 |
 | 用户数据 | 卸载后 `QWS_DATA_ROOT` 仍在，标记文件 `keep-me` 未被删除；安装器未配置删除 `文档\奇物收藏室` | `acceptance/install-report.json` |
 | 免安装目录 | `release/win-unpacked/` 直接启动通过同一冒烟 | `acceptance/smoke-report.json` |
@@ -220,3 +257,4 @@
 - 交付：安装包 + 免安装目录在 `app/release/`；用户数据在默认 `文档\奇物收藏室`（可用 `QWS_DATA_ROOT` 覆盖）；安装 / 卸载不碰用户数据。
 - 1.0.1 返修：中文输入法组合期 Enter 误提交、弹层输入失焦两条回归均通过；修复未引入新的 25 条验收回归。
 - 1.0.2 返修：P1b 箭头整体移动 / 内部绑定 / 颜色粗细、旧画布字段默认值、插入词条弹窗指针守卫均通过；25 条验收重跑无回归。
+- 1.0.3 收口：右栏折叠（含 P2 草稿 flush）、P1c 图片白屏 / 词条卡 / 拖卡带字、P4b 设置页 / key 语义、AI 离线 mock 均通过；真实 AI 接口未测已标注。

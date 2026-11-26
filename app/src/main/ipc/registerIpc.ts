@@ -22,6 +22,9 @@ import type {
   TermInput,
   WriteReportInput,
 } from '../../shared/ipc';
+import { Recognizer } from '../ai/recognition';
+import { jpeg } from '../ai/jpeg';
+import type { SettingsUpdate } from '../../shared/ai';
 import { assertWritable } from '../storage/dataRoot';
 import { QwsError, toApiError } from '../storage/errors';
 import { writeReportExport } from '../storage/exportWriter';
@@ -69,6 +72,17 @@ function assertTarget(target: ImportTarget): void {
 
 export function registerIpc(context: IpcContext): void {
   const { service } = context;
+  const recognizer = new Recognizer(service, jpeg);
+  registerWrite(context, IPC_CHANNELS.settingsSave, (input: SettingsUpdate) =>
+    service.settings.save(input),
+  );
+  registerWrite(context, IPC_CHANNELS.aiRecognize, (id: string, target: string, refresh: boolean) =>
+    recognizer.run(id, target, refresh),
+  );
+  register(IPC_CHANNELS.aiCancel, (id: string, target: string) => {
+    recognizer.cancel(id, target);
+    return null;
+  });
 
   register<[], AppInfo>(IPC_CHANNELS.appGetInfo, async () => {
     let dataVersion = DATA_VERSION;
@@ -149,6 +163,7 @@ export function registerIpc(context: IpcContext): void {
   );
 
   registerWrite<[string], null>(context, IPC_CHANNELS.charactersRemove, async (characterId) => {
+    recognizer.cancel(characterId);
     await service.characters.remove(characterId);
     return null;
   });

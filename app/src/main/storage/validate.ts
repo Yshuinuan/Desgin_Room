@@ -83,9 +83,10 @@ function stringArrayOf(value: unknown, fieldPath: string): string[] {
 function numberOf(
   value: unknown,
   fieldPath: string,
-  options: { min?: number; integer?: boolean } = {},
+  options: { min?: number; max?: number; integer?: boolean } = {},
 ): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) fail(fieldPath, '应为有限数字');
+  if (options.max !== undefined && value > options.max) fail(fieldPath, `不能大于 ${options.max}`);
   if (options.integer && !Number.isInteger(value)) fail(fieldPath, '应为整数');
   if (options.min !== undefined && value < options.min) fail(fieldPath, `不能小于 ${options.min}`);
   return value;
@@ -314,7 +315,15 @@ function parseElement(raw: unknown, fieldPath: string): CanvasElement {
   if (!ELEMENT_TYPES.includes(type as (typeof ELEMENT_TYPES)[number])) {
     fail(`${fieldPath}.type`, '元素类型只能是 image / text / arrow / termCard');
   }
+  const origin = record.aiOrigin === undefined ? undefined : recordOf(record.aiOrigin, fieldPath);
   const base = {
+    ...(origin && {
+      aiOrigin: {
+        model: stringOf(origin.model, fieldPath + '.aiOrigin.model'),
+        at: isoDateOf(origin.at, fieldPath + '.aiOrigin.at'),
+        confidence: numberOf(origin.confidence, fieldPath + '.aiOrigin.confidence', { min: 0, max: 1 }),
+      },
+    }),
     id: stringOf(record.id, `${fieldPath}.id`, { maxLength: 128 }),
     x: numberOf(record.x, `${fieldPath}.x`),
     y: numberOf(record.y, `${fieldPath}.y`),
@@ -465,7 +474,7 @@ export function validateTemplate(raw: unknown, expectedKind?: 'outfit' | 'action
   return { kind, items };
 }
 
-export function validateSettings(raw: unknown): AppSettings {
+export function validateSettings(raw: unknown): Omit<AppSettings, 'ai'> {
   const record = recordOf(raw, '设置.json');
   const dataVersion = numberOf(record.dataVersion, '设置.json.dataVersion', { min: 1, integer: true });
   const schemaVersion = numberOf(record.schemaVersion, '设置.json.schemaVersion', {

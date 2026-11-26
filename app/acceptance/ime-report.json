@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-25T12:49:49.892Z",
+  "startedAt": "2026-11-26T13:50:36.095Z",
   "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-ime-e2e",
   "passed": 13,
   "failed": 0,
@@ -22,7 +22,7 @@
       "name": "3 顶栏角色切换器",
       "status": "pass",
       "detail": {
-        "switchedTo": "2r7amwi0608z"
+        "switchedTo": "uhea5e3py9ep"
       }
     },
     {

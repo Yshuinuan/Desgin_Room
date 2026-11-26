@@ -53,6 +53,9 @@ const CHANNELS = {
   termsImportImage: 'qws:terms:import-image',
   templatesGetAll: 'qws:templates:get-all',
   templatesSave: 'qws:templates:save',
+  settingsSave: 'qws:settings:save',
+  aiRecognize: 'qws:ai:recognize',
+  aiCancel: 'qws:ai:cancel',
   settingsGet: 'qws:settings:get',
   exportChooseDirectory: 'qws:export:choose-directory',
   exportWriteReport: 'qws:export:write-report',
@@ -112,7 +115,12 @@ const api: QwsApi = {
     save: (template: ChecklistTemplate) =>
       invoke<ChecklistTemplate>(CHANNELS.templatesSave, template),
   },
+  ai: {
+    recognize: (id,element,refresh) => invoke(CHANNELS.aiRecognize,id,element,refresh),
+    cancel: (id,element) => invoke(CHANNELS.aiCancel,id,element),
+  },
   settings: {
+    save: (input) => invoke(CHANNELS.settingsSave,input),
     get: () => invoke<AppSettings>(CHANNELS.settingsGet),
   },
   export: {

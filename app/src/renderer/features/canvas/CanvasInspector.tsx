@@ -46,6 +46,7 @@ import {
   normalizeArrowColorIndex,
   normalizeArrowStrokeWidth,
 } from './geometry';
+import { AiTools } from './AiTools';
 import './canvas.css';
 
 const TEXT_SIZES: TextSize[] = ['body', 'emphasis', 'annotation'];
@@ -148,6 +149,7 @@ function ImageSection({ element }: { element: CanvasElement }) {
           查看原尺寸
         </Button>
       </div>
+      <AiTools />
     </div>
   );
 }

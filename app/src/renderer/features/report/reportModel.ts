@@ -149,13 +149,14 @@ export interface ReportModel {
 }
 
 export interface BuildReportInput {
+  markAiInReport?: boolean;
   meta: Pick<CharacterMeta, 'name' | 'source' | 'tags' | 'summary'>;
   doc: CanvasDoc;
   terms: readonly TermWithStats[];
 }
 
 /** 报告计算入口（纯函数；页面用 useMemo 包住，数据不变不重复算）。 */
-export function buildReport({ meta, doc, terms }: BuildReportInput): ReportModel {
+export function buildReport({ meta, doc, terms, markAiInReport = true }: BuildReportInput): ReportModel {
   const elementById = new Map<string, CanvasElement>();
   for (const element of doc.elements) elementById.set(element.id, element);
 
@@ -164,7 +165,7 @@ export function buildReport({ meta, doc, terms }: BuildReportInput): ReportModel
 
   const categories = activeCategoriesInOrder(doc.categories);
   const chapters: ReportChapter[] = categories.map((category, index) =>
-    buildChapter(category, index + 1, doc, elementById, termById),
+    buildChapter(category, index + 1, doc, elementById, termById, markAiInReport),
   );
 
   const unarchived = buildUnarchived(doc);
@@ -196,10 +197,11 @@ function buildChapter(
   doc: CanvasDoc,
   elementById: ReadonlyMap<string, CanvasElement>,
   termById: ReadonlyMap<string, TermWithStats>,
+  markAiInReport: boolean,
 ): ReportChapter {
   const containers = containersOfCategory(doc.containers, category.id);
   const sections = containers.map((container, index) =>
-    buildSection(container, `${number}.${index + 1}`, elementById, termById),
+    buildSection(container, `${number}.${index + 1}`, elementById, termById, markAiInReport),
   );
   const checklist = category.checklist.slice().sort((a, b) => a.order - b.order);
   const uncheckedItemNames = checklist
@@ -225,6 +227,7 @@ function buildSection(
   number: string,
   elementById: ReadonlyMap<string, CanvasElement>,
   termById: ReadonlyMap<string, TermWithStats>,
+  markAiInReport: boolean,
 ): ReportSection {
   const elements = elementsOfContainer(container, elementById);
   const imageElements = sortElementsForReport(elements.filter(isImageElement)).filter(isImageElement);
@@ -244,7 +247,7 @@ function buildSection(
   ).map((arrow) => ({
     elementId: arrow.id,
     label: arrow.label.trim(),
-    text: formatReportArrow(arrow, imageNumbers, elementById),
+    text: formatReportArrow(arrow, imageNumbers, elementById, termById) + (arrow.aiOrigin && markAiInReport ? '（AI）' : ''),
   }));
 
   const terms = buildSectionTerms(elements.filter(isTermCardElement), termById);
@@ -331,15 +334,16 @@ export function sortArrowsForReport(
  * - 只绑定终点：`（空白）→ 图 2：L`
  * - 两端都没绑定：`标注：L`
  * - 绑定的是图片但不在本节：用原文件名；原文件名也空则 `（图片）`。
- * - 绑定对象已删除或不是图片：按未绑定处理（任务书确认口径 2）。
+ * - 绑定文本取首行，绑定词条卡取词条名，已删除的端点按未绑定处理。
  */
 export function formatReportArrow(
   arrow: ArrowElement,
   imageNumbers: ReadonlyMap<string, number>,
   elementById: ReadonlyMap<string, CanvasElement>,
+  terms?: ReadonlyMap<string, TermWithStats>,
 ): string {
-  const start = arrowEndpointLabel(arrow.startElementId, imageNumbers, elementById);
-  const end = arrowEndpointLabel(arrow.endElementId, imageNumbers, elementById);
+  const start = arrowEndpointLabel(arrow.startElementId, imageNumbers, elementById, terms);
+  const end = arrowEndpointLabel(arrow.endElementId, imageNumbers, elementById, terms);
   const label = arrow.label.trim();
   if (start && end) return `${start} → ${end}：${label}`;
   if (start) return `${start} →（空白）：${label}`;
@@ -351,9 +355,12 @@ function arrowEndpointLabel(
   elementId: string | null,
   imageNumbers: ReadonlyMap<string, number>,
   elementById: ReadonlyMap<string, CanvasElement>,
+  terms?: ReadonlyMap<string, TermWithStats>,
 ): string | null {
   if (!elementId) return null;
   const element = elementById.get(elementId);
+  if (element?.type === 'text') return element.text.trim().split(/\r?\n/)[0] || '文本';
+  if (element?.type === 'termCard') return terms?.get(element.termId)?.name ?? UNKNOWN_TERM_NAME;
   if (!element || !isImageElement(element)) return null;
   const number = imageNumbers.get(element.id);
   if (number !== undefined) return `图 ${number}`;

@@ -1,0 +1,195 @@
+/* 设置页（P4b）。只引用 styles/tokens.css 的变量，不改 P0 共享样式。 */
+
+.qws-settings {
+  height: 100%;
+  min-height: 0;
+  padding: var(--qws-space-5) var(--qws-space-10) var(--qws-space-8);
+  overflow: auto;
+  background: var(--qws-color-bg);
+}
+
+.qws-settings--state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--qws-space-12) var(--qws-space-6);
+}
+
+.qws-settings--state .qws-error-panel {
+  width: min(560px, 100%);
+  max-width: 560px;
+  margin: 0;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  box-shadow: var(--qws-shadow-1);
+}
+
+.qws-settings__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-1);
+  width: min(760px, 100%);
+  margin: 0 auto var(--qws-space-4);
+}
+
+.qws-settings__title {
+  font-size: var(--qws-font-20);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.qws-settings__hint {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+  line-height: var(--qws-line-normal);
+}
+
+.qws-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: var(--qws-space-4) var(--qws-space-5);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+}
+
+.qws-settings__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qws-space-3);
+  padding-bottom: var(--qws-space-2);
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-settings__section-title {
+  font-size: var(--qws-font-15);
+  font-weight: 600;
+}
+
+.qws-settings__key-state {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--qws-space-2);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  white-space: nowrap;
+}
+
+.qws-settings__key-state.is-set {
+  border-color: var(--qws-color-success);
+  color: var(--qws-color-success);
+  background: transparent;
+}
+
+.qws-settings__section-hint {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  line-height: var(--qws-line-relaxed);
+}
+
+.qws-settings__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-3);
+}
+
+.qws-settings__checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--qws-space-2) var(--qws-space-5);
+  padding: var(--qws-space-1) 0;
+}
+
+.qws-settings__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--qws-space-4);
+}
+
+.qws-settings__key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--qws-space-3);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+}
+
+.qws-settings__key legend {
+  padding: 0 var(--qws-space-1);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  letter-spacing: 0.04em;
+}
+
+.qws-settings__key-status {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+}
+
+.qws-settings__notice {
+  padding: var(--qws-space-2) var(--qws-space-3);
+  border-left: 3px solid var(--qws-color-warning);
+  background: var(--qws-color-surface-2);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  line-height: var(--qws-line-relaxed);
+}
+
+.qws-settings__error {
+  padding: var(--qws-space-2) var(--qws-space-3);
+  border: 1px solid var(--qws-color-danger);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-danger-ghost);
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-12);
+  line-height: var(--qws-line-normal);
+  word-break: break-word;
+}
+
+.qws-settings__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--qws-space-3);
+  padding-top: var(--qws-space-3);
+  border-top: 1px solid var(--qws-color-border);
+}
+
+.qws-settings__saved {
+  color: var(--qws-color-success);
+  font-size: var(--qws-font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-settings__spacer {
+  flex: 1;
+  min-width: var(--qws-space-2);
+}
+
+@media (max-width: 760px) {
+  .qws-settings {
+    padding: var(--qws-space-4);
+  }
+
+  .qws-settings__row {
+    grid-template-columns: 1fr;
+  }
+
+  .qws-settings__section {
+    padding: var(--qws-space-4);
+  }
+}

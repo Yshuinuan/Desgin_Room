@@ -6,7 +6,7 @@ export const APP_NAME = '奇物收藏室';
 
 /** 数据版本号：写进 `设置.json`，以后升级老数据靠它（01 §12.3）。 */
 export const DATA_VERSION = 1;
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /* 数据根下的固定名字（R2、01 §12.2） */
 export const DIR_CHARACTERS = '角色';
@@ -172,6 +172,9 @@ export const IPC_CHANNELS = {
   termsImportImage: 'qws:terms:import-image',
   templatesGetAll: 'qws:templates:get-all',
   templatesSave: 'qws:templates:save',
+  settingsSave: 'qws:settings:save',
+  aiRecognize: 'qws:ai:recognize',
+  aiCancel: 'qws:ai:cancel',
   settingsGet: 'qws:settings:get',
   exportChooseDirectory: 'qws:export:choose-directory',
   exportWriteReport: 'qws:export:write-report',

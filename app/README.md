@@ -1,10 +1,10 @@
 # 奇物收藏室 · app
 
 本地单人使用的二次元角色拆解工作台（Electron + React + TypeScript + Vite + electron-builder）。
-本目录是 v1.0.2 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单、词条库、首页与检索、报告与导出，以及 Windows 安装包。
+本目录是 v1.0.3 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单、词条库、首页与检索、设置页、AI 识图、报告与导出，以及 Windows 安装包。
 
-- 不做联网、账号、云同步、协作、AI，也不引数据库。
-- 数据是纯文件目录，拷走整个根目录即完整备份。
+- 默认离线；AI 识图默认关闭。在顶栏「设置」中启用并配置服务后，画布选中一张图片并主动点「识别标签」时，应用才会向配置的服务发送该图片。
+- 数据是纯文件目录，拷走整个根目录即完整备份；API key 明文保存在数据目录的 `设置.json`，分享/备份时注意保护。
 - 视觉按 D3 后置：只有中性浅色一套 token，不实现 03 的双主题 / 深色画布 / 切角皮肤 / 装饰动效。
 - 验收记录见 `ACCEPTANCE.md`；本文件只写使用、构建与已知限制。
 
@@ -25,6 +25,7 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 | `npm run dev` | 开发模式：先编译 `src/main`、`src/preload`，再启动 Vite + Electron；渲染层热更新，主进程改动需重启 |
 | `npm run typecheck` | `tsc --noEmit` 检查渲染层 + 主进程两套 tsconfig |
 | `npm test` | Vitest 单测（规则、原子写、仓库、唯一性、撤销、种子、协议、preload 通道） |
+| `npm run test:ai-ui` | 构建后，用临时角色库与固定响应在隐藏 Electron 窗口验收识图、撤销、重开与报告导出 |
 | `npm run build` | `tsc` 编译主进程到 `dist-electron/`，`vite build` 产出 `dist/` |
 | `npm start` | 用 Electron 加载已构建的 `dist/` + `dist-electron/`（生产模式） |
 | `npm run package` | 构建后产出 Windows x64 NSIS 安装包 + 免安装目录到 `release/` |
@@ -34,9 +35,9 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 
 ### 安装包
 
-- 安装包：`app/release/奇物收藏室-Setup-1.0.2.exe`（NSIS，非一键安装，可改安装目录）。
+- 安装包：`app/release/奇物收藏室-Setup-1.0.3.exe`（NSIS，非一键安装，可改安装目录）。
 - 免安装目录：`app/release/win-unpacked/奇物收藏室.exe`，整个目录拷走即可运行。
-- 应用名「奇物收藏室」，版本 `1.0.2`，appId `com.qiwu.collectionroom`。
+- 应用名「奇物收藏室」，版本 `1.0.3`，appId `com.qiwu.collectionroom`。
 - 安装包**未做代码签名**，Windows SmartScreen 会提示「未知发布者」，属预期；点「更多信息 → 仍要运行」即可。
 - 安装 / 卸载只动程序目录与快捷方式，**不会删除** `文档\奇物收藏室` 或 `QWS_DATA_ROOT` 指向的用户数据。
 - 图标为占位几何图（`build/icon.ico`），后续美术替换时保持文件名即可。
@@ -75,6 +76,7 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
       角色.json                    ← CharacterMeta
       画布.json                    ← CanvasDoc（类别、容器、元素）
       图片/                        ← 入库图片（<清洗原名>-<内容哈希前8位>.<ext>）
+      识图/                        ← AI 识别缓存（<图片入库名>.json；仅 AI 使用时创建）
   词条/
     袴-sterm001.json               ← <可读名>-<id8>.json
     图片/                          ← 词条参考图（唯一文件，可被多个词条引用）
@@ -82,7 +84,7 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
     服装.json                       ← 10 项默认清单
     动作.json                       ← 8 项默认清单
   导出/
-  设置.json                        ← { dataVersion, schemaVersion, createdAt }
+  设置.json                        ← { dataVersion, schemaVersion, createdAt, ai }
 ```
 
 - 首次启动自动创建以上目录、`设置.json`、两套默认模板；已有文件不覆盖。
@@ -131,6 +133,7 @@ app/
       templates.ts              # 默认模板与「模板 → 清单」复制
       ids.ts                    # id、文件名字符串清洗、时间戳格式化
       urls.ts                   # qws:// URL 生成与安全解析
+      ai.ts                     # AI 设置默认值、请求 / 候选类型
     main/
       index.ts                  # 入口：单实例、协议、IPC、菜单、窗口、退出落盘
       window.ts                 # BrowserWindow（1280×800 / 最小 1024×680 / 沙箱）
@@ -139,6 +142,7 @@ app/
       smoke.ts                  # 开发自检（仅 QWS_SMOKE_DIR 时运行）
       protocol/qwsProtocol.ts   # qws:// 图片协议（限数据根、防穿越、404）
       ipc/registerIpc.ts        # IPC handler，统一 { ok, data } / { ok:false, error }
+      ai/                       # AI 识图：请求、图片压缩、缓存、标签解析、取消
       storage/                  # 原子写、校验、角色 / 词条 / 模板 / 设置仓库、图片、导出
       seed/                     # 种子数据 + 程序生成 PNG + Electron 种子入口
     preload/index.ts            # 沙箱单文件：只暴露 window.qws（通道名内联，测试对账）
@@ -146,11 +150,12 @@ app/
       main.tsx / App.tsx        # 入口 / HashRouter 路由
       app/                      # AppLayout、TopBar、AppBootstrap
       stores/                   # 角色文档、词条、视口、选择、模式、UI、图片入库助手
-      ui/                       # 15 个 UI 基元 + UIHost
+      ui/                       # UI 基元 + UIHost + IME 组合态助手
       styles/                   # tokens.css / base.css / components.css
       features/workspace/       # WorkspacePage、WorkspaceToolbar、CanvasHost、StatusBar
+      features/settings/        # 设置页（AI 识图设置）
       features/{canvas,partition,terms,home,search,report}/  # 画布 / 划分与清单 / 词条库 / 首页与检索 / 报告与导出
-  scripts/                      # dev / start / seed / clean 启动器
+  scripts/                      # dev / start / seed / clean / test-ai* 测试入口
   tests 与源码同目录（*.test.ts）
 ```
 
@@ -175,7 +180,7 @@ P1–P5 只改各自的 `features/<模块>` 目录。缺字段 / API 先报总�
 | `ChecklistItem` | `id`、`name`、`checked`、`note`、`order` |
 | `Container` | `id`、`title`、`categoryId: string \| null`、`note`、`colorIndex: 0–7`、`order`、`shape`、`elementIds: string[]` |
 | `shape` | 矩形 `{ kind:'rect', x, y, width, height }`；多边形 `{ kind:'polygon', points: [{x,y}...] }`（自动闭合） |
-| 元素公共 | `id`、`type`、`x`、`y`、`width`、`height`、`z` |
+| 元素公共 | `id`、`type`、`x`、`y`、`width`、`height`、`z`、`aiOrigin?`（`{ model, at, confidence }`，仅 AI 落地元素） |
 | `image` | 公共 + `fileName`、`originalName`、`pixelWidth`、`pixelHeight`、`byteSize` |
 | `text` | 公共 + `text`、`size: 'body' \| 'emphasis' \| 'annotation'`、`bold`、`color: 'default' \| 'accent' \| 'muted'` |
 | `arrow` | 公共 + `start: {x,y}`、`end: {x,y}`、`label`、`startElementId: string \| null`、`endElementId: string \| null`、`strokeWidth?`（1–6，默认 2.5）、`colorIndex?`（0–7，默认 4） |
@@ -185,7 +190,7 @@ P1–P5 只改各自的 `features/<模块>` 目录。缺字段 / API 先报总�
 
 `模板/*.json`（`ChecklistTemplate`）：`kind: 'outfit' | 'action'`、`items: [{ name, order }]`。
 
-`设置.json`（`AppSettings`）：`dataVersion`、`schemaVersion`、`createdAt`（当前都是 1）。
+`设置.json`（`AppSettings`）：`dataVersion`、`schemaVersion`、`createdAt`、`ai`。`ai` 保存 AI 识图开关、服务地址、模型、token 上限、发送扩展参数、报告标记与 **apiKey 明文**；渲染层通过 `window.qws.settings.get()` 只能拿到 `hasKey: boolean`，拿不到 apiKey。缺少 AI 字段的旧 `设置.json` 按 `AI_DEFAULTS` 迁移补齐。
 
 写盘前的校验（主进程）：`id` 唯一、`categoryId` 存在、`container.elementIds` / 箭头两端引用存在、类别与同类别容器不重名、元素与清单字段类型正确、时间可解析。
 不合法直接拒绝写入并返回 `VALIDATION_ERROR`（带字段路径），不会写坏原文件。
@@ -221,7 +226,11 @@ window.qws.terms.importImage(payload): Promise<ApiResult<ImportedImage>>
 
 window.qws.templates.getAll(): Promise<ApiResult<ChecklistTemplate[]>>
 window.qws.templates.save(template): Promise<ApiResult<ChecklistTemplate>>
-window.qws.settings.get(): Promise<ApiResult<AppSettings>>
+window.qws.settings.get(): Promise<ApiResult<AppSettings>>                     // ai 只含 hasKey，不含 apiKey
+window.qws.settings.save({ enabled, baseUrl, model, maxTokens, sendProviderExtras,
+  markAiInReport, apiKey?, clearKey? }): Promise<ApiResult<AppSettings>>
+window.qws.ai.recognize(characterId, elementId, refresh): Promise<ApiResult<Recognition>>  // 主进程代理请求
+window.qws.ai.cancel(characterId, elementId): Promise<ApiResult<null>>
 
 window.qws.export.chooseDirectory(): Promise<ApiResult<string | null>>
 window.qws.export.writeReport({ characterId, directory, fileName, markdown,
@@ -337,6 +346,8 @@ measureImageSize(bytes, mime)
 | 词条库 | `features/terms` | 增删改查、类型 / 空词条筛选、引用统计、参考图、选择器 / 详情 |
 | 首页与检索 | `features/{home,search}` | 角色墙、排序筛选、新建 / 编辑 / 删除、全局搜索、失败目录卡片 |
 | 报告与导出 | `features/report` | 现算报告、章 / 节排序、预览、复制与导出 Markdown、缺图占位 |
+| 设置页 | `features/settings` | AI 识图表单、key 留空 / 清除、保存 / 回显、非法地址提示 |
+| AI 识图 | `main/ai/**`、`shared/ai.ts`、`features/canvas/AiTools.tsx` | 主进程请求 OpenAI 兼容 `/chat/completions`、识别缓存、候选审核、落地词条卡 / 文字 / 箭头 |
 
 服务端能力全部经 `window.qws`（`src/preload/index.ts`）访问；渲染层不碰 fs / ipcRenderer。
 
@@ -354,6 +365,9 @@ measureImageSize(bytes, mime)
 - **引用计数**：按画布上的词条卡数量计；`references` 按容器位置展开（一张卡在两个容器里给两行）。
 - **进度**：类别进度 = 已勾 ÷ 总数，向下取整；总进度 = 启用且有清单项的类别百分比算术平均，再向下取整（A1）。
 - **报告排序**：`y` 升序，纵向差 ≤ 32 画布单位视为同一行，再按 `x` 升序（A8）。
+- **右栏折叠**：`WorkspacePage` 本地状态 + `localStorage['qws.inspector.collapsed']`；折叠为 36px rail，展开 320px；折叠时不挂载检查器，画布 flex 自动变宽，不写角色数据、不进撤销栈。
+- **AI 识图**：key 只在主进程磁盘设置中；请求由主进程发 `POST <baseUrl>/chat/completions`（Bearer），图片缩到 `maxImageEdge` 后发送；结果缓存在角色 `识图/`，命中缓存可离线；落地元素写入 `aiOrigin`，报告按 `markAiInReport` 标注「（AI）」。AI 默认关闭，未见 key / 未启用时画布只显示禁用入口 + `/settings` 链接。
+- **设置页**：AI key 明文保存在 `设置.json`，渲染层只能拿 `hasKey`；服务地址由主进程校验，非法格式统一提示「请输入有效的服务地址」。
 - **种子**：`npm run seed` 在 Electron 内运行以复用 `app.getPath('documents')`（避免 OneDrive 重定向导致写错位置）；
   示例角色 2 套服装 + 1 个动作、3 个容器、10 个元素、6 个词条，覆盖进度 / 未归档 / 一词多条引用 / 空词条。
 
@@ -370,6 +384,8 @@ measureImageSize(bytes, mime)
 - `main/storage/termRepo.test.ts`：袴 / 袴 / 褂 唯一性、改名、引用计数、删除保护、参考图归属。
 - `main/storage/imageStore.test.ts`：命名与哈希、复用、格式、20MB、词条例图目录。
 - `main/storage/dataRoot.test.ts`：目录结构、设置与模板、损坏设置、不可写。
+- `main/storage/settingsRepo.test.ts`：AI 服务地址合法 / 非法（含中文错误文案）与 URL 归一化。
+- `main/ai/recognition.test.ts`：AI 设置校验、请求体、标签解析、缓存、刷新 / 取消、key 脱敏。
 - `main/protocol/qwsProtocol.test.ts`：两种 URL、路径穿越、404、真实文件解析。
 - `main/seed/seed.test.ts`：种子摘要、覆盖项、PNG、默认跳过、`--force` 保留用户数据。
 - `renderer/stores/characterStore.test.ts`：打开 / 失败落盘 / 30 步撤销重做 / 删容器与删元素的撤销 / 跨状态 / 50 步上限 / 1 秒防抖自动保存 / 保存失败重试 / 切角色先落盘 / forceSave 前 flush 本地草稿。
@@ -379,12 +395,23 @@ measureImageSize(bytes, mime)
 - `renderer/stores/viewportStore.test.ts`：坐标互转、指针为中心缩放、10%–400% 限制、平移、fitTo、centerOn、resetZoom。
 - `renderer/features/canvas/geometry.test.ts`：命中、吸附、移动 / 缩放 / 删除 / 复制、层级、画布坐标、箭头整体移动 / 内部绑定 / 颜色粗细。
 - `renderer/features/canvas/arrowCompat.test.ts`：旧箭头缺 `strokeWidth` / `colorIndex` 时补 2.5 / 4，非法值 clamp / 回退，绑定校验不放宽。
+- `renderer/features/canvas/aiBatch.test.ts`、`termCardZ.test.ts`：AI 落地元素字段 / 报告标记、词条卡底层 z 与拖卡带文字。
 - `renderer/features/partition/partitionLogic.test.ts`：名称唯一、容器形状、关联 / 补挂、组内顺序、删类别二选一、清单、模板。
 - `renderer/features/home/homeModel.test.ts`：排序筛选、封面回退、表单转换、删除影响、时间文案。
 - `renderer/features/search/searchModel.test.ts`、`searchCache.test.ts`：分组命中、路径、路由、缓存、失败降级。
 - `renderer/features/terms/termLogic.test.ts`：名称归一、空词条、排序、草稿转换。
-- `renderer/features/report/reportModel.test.ts`、`reportMarkdown.test.ts`、`reportOrder.test.ts`：章 / 节结构、元素排序、四态箭头、词条、未归档、Markdown、缺图、拖拽写回。
+- `renderer/features/settings/settingsModel.test.ts`：AI 表单默认值、key 留空 / 清除、maxTokens 回退、保存入参不含 hasKey。
+- `renderer/features/report/reportModel.test.ts`、`reportMarkdown.test.ts`、`reportOrder.test.ts`：章 / 节结构、元素排序、四态箭头、词条、未归档、Markdown、缺图、拖拽写回、AI 来源标记。
 - `preload/channels.test.ts`：preload 内联通道名与 `shared/constants.ts` 对账。
+
+离线 AI UI 自检（mock fetch，不使用真实 key/网络）：
+
+```powershell
+npm run build
+npm run test:ai-ui
+```
+
+该脚本在隐藏 Electron 窗口内用临时角色库与固定响应验证识图、候选勾选、落地、撤销/重做、缓存、报告预览与 Markdown；真实服务接口未测（需要用户自己的 key/网络），见 `ACCEPTANCE.md`。
 
 开发自检（需要图形界面）：
 
@@ -403,7 +430,7 @@ npm run dev
 ## 9. 已知限制
 
 1. **视觉后置**：仅中性浅色一套 token，未实现 03 的双主题、深色画布、切角皮肤、发光与装饰动效；等美术文档补齐后单开「视觉收口」。
-2. **安装包未签名**：`奇物收藏室-Setup-1.0.2.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
+2. **安装包未签名**：`奇物收藏室-Setup-1.0.3.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
 3. **开发模式有 Electron 安全警告**：dev 不注入 CSP（否则 Vite HMR / React Refresh 的内联脚本会被拦），
    控制台会出现一条 `Electron Security Warning (Insecure Content-Security-Policy)`；生产构建由 `vite.config.mts` 注入 CSP，无此警告。
 4. **坏角色目录只读展示**：某个角色 JSON 损坏时 `characters.list` 仍跳过该目录以保证首页可用，首页用「读取失败」卡片显示目录名 / 路径 / 错误，可 `打开所在目录`；应用不会自动修复、不会覆盖原文件。修好文件后点「重试」。
@@ -416,16 +443,19 @@ npm run dev
 10. **没有数据库 / 索引**：性能上限取决于文件数与画布元素数；超过 500 个元素时画布会提示，缩放 / 拖动可能变慢。
 11. **结构树 12px 整树竖条（低优先级）**：P2 结构树滚动条在窄宽度下略占位，不影响操作；W4 未改 P0 布局。
 12. **模板双文件非原子保存（低优先级）**：`编辑全局模板` 会依次写 `服装.json` / `动作.json`，两个文件不在同一个事务里；单个文件仍是原子写，极端中断可能只更新其中一套模板，不影响已建类别清单。
-13. **文本草稿 flush 覆盖范围**：P2 的类别 / 容器 / 清单输入（800ms 防抖）会在关窗、切模式、切角色、离开工作台、搜索跳转前 flush；词条编辑器有自己的 400ms 保存队列与切词条 flush，新建草稿不会因关窗自动创建。
+13. **文本草稿 flush 覆盖范围**：P2 的类别 / 容器 / 清单输入（800ms 防抖）会在关窗、切模式、切角色、离开工作台、搜索跳转前 flush；词条编辑器有自己的 400ms 保存队列与切词条 flush，新建草稿不会因关窗自动创建。右栏折叠会先 unmount 检查器，P2 草稿由组件 unmount flush 写入 store，不会丢最后一段文字。
+14. **AI 真实接口未测**：仓库内只用 mock fetch / 临时角色库跑 `npm run test:ai-ui`；没有用户 key 与网络，真实服务成功 / 失败、限流、超时未实测（ACCEPTANCE 明确标注）。
+15. **AI key 明文**：按设计保存在数据目录的 `设置.json`；只对渲染层隐藏，不加密。分享或备份数据目录前请保护该文件。
+16. **右栏折叠状态是 UI 记忆**：存在本机 `localStorage`（`qws.inspector.collapsed`），不写入角色数据；换机器 / 清缓存后恢复展开。
 
 ---
 
 ## 10. 版本与提交
 
-- 当前版本：`1.0.2`（`package.json` / 安装包 / `AppInfo.appVersion` 一致）。
-- git 仓库在 `app/` 内；P0–P6 提交依次为 `P0:` … `P6:`；最终提交含本文件与 `ACCEPTANCE.md`。
+- 当前版本：`1.0.3`（`package.json` / 安装包 / `AppInfo.appVersion` 一致）。
+- git 仓库在项目根；P0–P6 提交依次为 `P0:` … `P6:`；最终提交含本文件与 `ACCEPTANCE.md`。
 - 安装包与免安装目录在 `app/release/`，不入库；`node_modules/`、`dist/`、`dist-electron/`、`.qws-data/`、日志也不入库。
-- 安装包路径：`app/release/奇物收藏室-Setup-1.0.2.exe`；免安装：`app/release/win-unpacked/`。
+- 安装包路径：`app/release/奇物收藏室-Setup-1.0.3.exe`；免安装：`app/release/win-unpacked/`。
 
 ## 11. 1.0.1 修复（IME / 弹层焦点）
 
@@ -437,4 +467,12 @@ npm run dev
 - **箭头增强（P1b）**：箭头可整体拖动；端点可落在图片 / 文本 / 词条卡内部并按相对位置跟随；新增可选 `strokeWidth`（默认 2.5，1–6）与 `colorIndex`（默认 4，0–7），检查器三档粗细 + 8 色可选并持久化。
 - **旧数据兼容**：旧 `画布.json` 中箭头缺少新字段时，主进程解析补默认 2.5 / 4；非法值 clamp 或回退，不拒绝整份画布；加载后保存会补齐字段。报告与导出不读取颜色 / 粗细。
 - **弹层指针守卫（P1b R8）**：`TermPickerDialog` / `ImageLightbox` / 内联编辑 / confirm·drawer·contextMenu 打开时，`ElementLayer` 的 pointerdown / move / up 直接放行，不 `preventDefault`、不 `setPointerCapture`、不起 marquee；修复 1.0.1 中插入词条弹窗 X / 遮罩 / 新建 / 选已有点击无响应。`features/terms` 未改，根因在 canvas 合成事件冒泡。
+
+## 13. 1.0.3 收口（AI / 设置页 / 画布修复 / 右栏折叠）
+
+- **AI 识图模块**：主进程 `main/ai` 负责 OpenAI 兼容请求、图片压缩、识别缓存（角色 `识图/`）与 key 脱敏；渲染层 `AiTools` 只保留「识别标签」+ 候选审核，不再有画布内 AI 设置；AI 默认关闭，未启用时禁用入口并链接 `/settings`。
+- **设置页（P4b）**：顶栏齿轮 → `/settings`；AI 开关、服务地址、模型、maxTokens、发送扩展参数、报告标记 AI 来源、API key（留空保留 / 清除 key）；渲染层 `settings.get()` 只返回 `hasKey`。非法服务地址统一提示「请输入有效的服务地址」。
+- **P1c 画布修复**：图片不再依赖 `onLoad` 门控（缓存 / 切角色不白屏）；新建词条卡默认低于所有现有元素；拖动词条卡时中心落在卡内的文字一起移动，一次撤销回位；卡外图片 / 箭头不跟随。
+- **右栏折叠（P6b）**：画布 / 划分两态的右检查器可折叠为 36px 竖条（展开 320px），`localStorage['qws.inspector.collapsed']` 记忆；折叠时不挂载检查器，画布自动变宽、无横滚，不写角色数据、不进撤销栈；折叠前 P2 文本草稿由组件 unmount flush。
+- **AI 未测项**：真实服务接口需要用户 key 与网络，本轮只用 mock / 单测验收；见 `ACCEPTANCE.md` 的 1.0.3 章节。
 
