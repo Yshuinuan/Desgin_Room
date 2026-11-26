@@ -1,0 +1,235 @@
+/**
+ * IPC 契约（R7 §7.1）：主进程 / 预加载 / 渲染层三方共用。
+ *
+ * 所有 IPC 调用统一返回 `ApiResult<T>`：
+ * - 成功：`{ ok: true, data: T }`
+ * - 失败：`{ ok: false, error: { code, message, detail? } }`
+ */
+
+import type {
+  AppSettings,
+  CanvasDoc,
+  CharacterMeta,
+  CharacterSummary,
+  ChecklistTemplate,
+  Id,
+  Term,
+  TermKind,
+  TermReferenceImage,
+  TermReferenceLocation,
+  TermWithStats,
+} from './types';
+
+export type ApiErrorCode =
+  | 'INVALID_INPUT'
+  | 'NOT_FOUND'
+  | 'DUPLICATE_NAME'
+  | 'IN_USE'
+  | 'PARSE_ERROR'
+  | 'VALIDATION_ERROR'
+  | 'IO_ERROR'
+  | 'UNSUPPORTED_FORMAT'
+  | 'DATA_ROOT_UNAVAILABLE'
+  | 'UNKNOWN';
+
+export interface ApiError {
+  code: ApiErrorCode;
+  message: string;
+  detail?: unknown;
+}
+
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
+
+export interface AppInfo {
+  dataRoot: string;
+  /** 数据目录是否可写；不可写时所有写操作会被拒绝。 */
+  writable: boolean;
+  dataVersion: number;
+  schemaVersion: number;
+  appVersion: string;
+  electronVersion: string;
+  platform: string;
+}
+
+/* ---------------------------------- 图片 --------------------------------- */
+
+export interface ImportTargetCharacter {
+  kind: 'character';
+  characterId: Id;
+}
+
+export interface ImportTargetTerm {
+  kind: 'term';
+}
+
+export type ImportTarget = ImportTargetCharacter | ImportTargetTerm;
+
+/** 主进程通过文件对话框选出的原始文件；字节交给渲染层量像素尺寸。 */
+export interface PickedImageFile {
+  originalName: string;
+  byteSize: number;
+  bytes: ArrayBuffer;
+}
+
+export interface ImagePickResult {
+  canceled: boolean;
+  files: PickedImageFile[];
+}
+
+export interface ImportImagePayload {
+  originalName: string;
+  bytes: ArrayBuffer;
+  pixelWidth: number;
+  pixelHeight: number;
+}
+
+export interface ImportedImage {
+  /** 入库文件名（含内容哈希前 8 位）。 */
+  fileName: string;
+  originalName: string;
+  pixelWidth: number;
+  pixelHeight: number;
+  byteSize: number;
+  /** 单张超过 20MB 时为 true；仍允许入库（R8）。 */
+  oversize: boolean;
+  /** 可直接放到 <img src> 的 `qws://` URL。 */
+  url: string;
+}
+
+/* ---------------------------------- 角色 --------------------------------- */
+
+export interface CreateCharacterInput {
+  name: string;
+  source?: string;
+  aliases?: string[];
+  tags?: string[];
+  summary?: string;
+  note?: string;
+}
+
+export interface CharacterBundle {
+  meta: CharacterMeta;
+  doc: CanvasDoc;
+}
+
+/**
+ * 读取失败的角色目录（R5）：`characters.list()` 会跳过它以保证首页可用，
+ * 这里把失败项显式交给 P4 展示；修复只能由用户手工改文件，应用不覆盖原文件。
+ */
+export interface CharacterFolderFailure {
+  /** 角色目录名（不是完整路径）。 */
+  folder: string;
+  /** 目录绝对路径，仅用于展示。 */
+  path: string;
+  message: string;
+}
+
+export interface SaveCharacterPayload {
+  meta: CharacterMeta;
+  doc: CanvasDoc;
+}
+
+export interface SaveResult {
+  savedAt: string;
+}
+
+/* ---------------------------------- 词条 --------------------------------- */
+
+export interface TermInput {
+  /** 不传表示新建。 */
+  id?: Id;
+  name: string;
+  aliases?: string[];
+  kind?: TermKind;
+  summary?: string;
+  points?: string[];
+  images?: TermReferenceImage[];
+}
+
+export interface TermSaveResult {
+  term: Term;
+  created: boolean;
+}
+
+export interface TermReferencesResult {
+  /** 引用数按画布上的词条卡数量算。 */
+  count: number;
+  /** 按容器位置展开，可能比 count 多。 */
+  references: TermReferenceLocation[];
+}
+
+/* ---------------------------------- 导出 --------------------------------- */
+
+export interface WriteReportImage {
+  /** 角色 `图片/` 下的入库文件名。 */
+  fileName: string;
+  /** 导出到 `assets/` 时使用的文件名。 */
+  exportName: string;
+}
+
+export interface WriteReportInput {
+  characterId: Id;
+  directory: string;
+  fileName: string;
+  markdown: string;
+  images: WriteReportImage[];
+}
+
+export interface WriteReportResult {
+  path: string;
+  imageCount: number;
+  missingImages: string[];
+}
+
+export interface FlushDonePayload {
+  requestId: string;
+  /** 渲染层落盘失败时的可读信息；成功时缺省。 */
+  error?: string;
+}
+
+/* ---------------------------------- API --------------------------------- */
+
+export interface QwsApi {
+  app: {
+    getInfo(): Promise<ApiResult<AppInfo>>;
+    openDataRoot(): Promise<ApiResult<null>>;
+    /**
+     * 主进程在关闭窗口 / 退出前请求落盘（R6）。渲染层应在此强制落盘并 resolve。
+     * 返回取消监听的函数。
+     */
+    onFlushRequest(handler: () => Promise<void> | void): () => void;
+  };
+  characters: {
+    list(): Promise<ApiResult<CharacterSummary[]>>;
+    /** 只读：本次扫描中无法读取的角色目录（R5 失败卡片）。 */
+    listFailures(): Promise<ApiResult<CharacterFolderFailure[]>>;
+    /** 在系统文件管理器中显示角色目录；只接受目录名，主进程会校验仍在数据根内。 */
+    revealFolder(folder: string): Promise<ApiResult<null>>;
+    create(input: CreateCharacterInput): Promise<ApiResult<CharacterBundle>>;
+    load(characterId: Id): Promise<ApiResult<CharacterBundle>>;
+    save(characterId: Id, payload: SaveCharacterPayload): Promise<ApiResult<SaveResult>>;
+    remove(characterId: Id): Promise<ApiResult<null>>;
+  };
+  images: {
+    pick(target: ImportTarget): Promise<ApiResult<ImagePickResult>>;
+    importImage(target: ImportTarget, payload: ImportImagePayload): Promise<ApiResult<ImportedImage>>;
+  };
+  terms: {
+    list(): Promise<ApiResult<TermWithStats[]>>;
+    save(input: TermInput): Promise<ApiResult<TermSaveResult>>;
+    remove(termId: Id): Promise<ApiResult<null>>;
+    references(termId: Id): Promise<ApiResult<TermReferencesResult>>;
+    importImage(payload: ImportImagePayload): Promise<ApiResult<ImportedImage>>;
+  };
+  templates: {
+    getAll(): Promise<ApiResult<ChecklistTemplate[]>>;
+    save(template: ChecklistTemplate): Promise<ApiResult<ChecklistTemplate>>;
+  };
+  settings: {
+    get(): Promise<ApiResult<AppSettings>>;
+  };
+  export: {
+    chooseDirectory(): Promise<ApiResult<string | null>>;
+    writeReport(input: WriteReportInput): Promise<ApiResult<WriteReportResult>>;
+  };
+}

@@ -1,0 +1,1366 @@
+/* 划分与清单模块样式（P2 独占）：只引用 tokens.css 变量，不改全局样式。 */
+
+/* ================================ 容器层 ================================ */
+
+.qws-partition-containers {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+
+.qws-partition-containers__surface {
+  position: absolute;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.qws-partition-container {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.qws-partition-container.is-canvas-mode {
+  border: var(--qws-partition-hairline, 1px) dashed color-mix(in srgb, var(--qws-container-color) 30%, transparent);
+  background: transparent;
+  pointer-events: none;
+}
+
+.qws-partition-container--rect {
+  border-radius: var(--qws-radius-sm);
+}
+
+.qws-partition-containers.is-partition .qws-partition-container--rect {
+  border: var(--qws-partition-stroke, 1.5px) solid var(--qws-container-stroke);
+  background: var(--qws-container-fill);
+  pointer-events: auto;
+  cursor: move;
+  transition: background-color var(--qws-transition-fast), border-color var(--qws-transition-fast);
+}
+
+.qws-partition-containers.is-partition .qws-partition-container--rect:hover {
+  background: color-mix(in srgb, var(--qws-container-color) 11%, transparent);
+  border-color: color-mix(in srgb, var(--qws-container-color) 75%, transparent);
+}
+
+.qws-partition-containers.is-partition .qws-partition-container--rect.is-selected {
+  border-width: var(--qws-partition-stroke-strong, 2px);
+  border-color: var(--qws-container-color);
+  background: color-mix(in srgb, var(--qws-container-color) 14%, transparent);
+  box-shadow: var(--qws-shadow-1);
+}
+
+.qws-partition-container--polygon {
+  pointer-events: none;
+}
+
+.qws-partition-container__svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.qws-partition-container__polygon {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1px;
+  pointer-events: none;
+}
+
+.qws-partition-containers.is-partition .qws-partition-container__polygon {
+  fill: var(--qws-container-fill);
+  stroke: var(--qws-container-stroke);
+  stroke-width: var(--qws-partition-stroke, 1.5px);
+  pointer-events: visiblePainted;
+  cursor: move;
+}
+
+.qws-partition-containers.is-partition .qws-partition-container--polygon:hover .qws-partition-container__polygon {
+  fill: color-mix(in srgb, var(--qws-container-color) 11%, transparent);
+  stroke: color-mix(in srgb, var(--qws-container-color) 75%, transparent);
+}
+
+.qws-partition-containers.is-partition .qws-partition-container--polygon.is-selected .qws-partition-container__polygon {
+  fill: color-mix(in srgb, var(--qws-container-color) 14%, transparent);
+  stroke: var(--qws-container-color);
+  stroke-width: var(--qws-partition-stroke-strong, 2px);
+}
+
+.qws-partition-container.is-canvas-mode .qws-partition-container__polygon {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--qws-container-color) 30%, transparent);
+  stroke-width: var(--qws-partition-hairline, 1px);
+  stroke-dasharray: 4 4;
+}
+
+/* 标签牌：挂在容器左上角外侧，反向缩放保持屏幕字号 */
+.qws-partition-container__label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 280px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--qws-container-label-border);
+  border-top-left-radius: var(--qws-radius-md);
+  border-top-right-radius: var(--qws-radius-sm);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  transform: scale(var(--qws-partition-inv-scale, 1));
+  transform-origin: left bottom;
+  cursor: move;
+}
+
+.qws-partition-container__order {
+  color: var(--qws-color-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-container__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ================================ 覆盖层 ================================ */
+
+.qws-partition-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+
+.qws-partition-draw-surface {
+  position: absolute;
+  pointer-events: auto;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.qws-partition-draw-surface.is-polygon {
+  cursor: copy;
+}
+
+.qws-partition-draft-rect {
+  position: absolute;
+  border: var(--qws-partition-draft-stroke, 1.5px) dashed var(--qws-color-accent);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-accent-ghost);
+  pointer-events: none;
+}
+
+.qws-partition-draft-size {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  padding: var(--qws-partition-draft-pad, 3px) 6px;
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-partition-draft-font, 11px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qws-partition-draft-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.qws-partition-draft-polygon {
+  fill: var(--qws-color-accent-ghost);
+  stroke: var(--qws-color-accent);
+  stroke-width: var(--qws-partition-draft-stroke, 1.5px);
+  stroke-dasharray: 6 4;
+  stroke-linejoin: round;
+}
+
+.qws-partition-draft-edge {
+  stroke: var(--qws-color-accent);
+  stroke-width: var(--qws-partition-draft-stroke, 1.5px);
+  stroke-dasharray: 4 4;
+}
+
+.qws-partition-draft-edge.is-closing {
+  stroke: var(--qws-color-text-3);
+  stroke-dasharray: 2 4;
+}
+
+.qws-partition-draft-vertex {
+  fill: var(--qws-color-surface);
+  stroke: var(--qws-color-accent);
+  stroke-width: var(--qws-partition-draft-stroke, 1.5px);
+}
+
+.qws-partition-draft-vertex.is-first {
+  fill: var(--qws-color-accent);
+}
+
+/* 把手 */
+.qws-partition-handle,
+.qws-partition-vertex,
+.qws-partition-edge-plus {
+  position: absolute;
+  padding: 0;
+  border: 1px solid var(--qws-color-accent);
+  background: var(--qws-color-surface);
+  pointer-events: auto;
+}
+
+.qws-partition-handle {
+  width: var(--qws-partition-handle-size, 9px);
+  height: var(--qws-partition-handle-size, 9px);
+  margin-left: var(--qws-partition-handle-offset, -4.5px);
+  margin-top: var(--qws-partition-handle-offset, -4.5px);
+  border-radius: 1px;
+  box-shadow: var(--qws-shadow-1);
+}
+
+.qws-partition-handle--nw,
+.qws-partition-handle--se {
+  cursor: nwse-resize;
+}
+
+.qws-partition-handle--ne,
+.qws-partition-handle--sw {
+  cursor: nesw-resize;
+}
+
+.qws-partition-handle--n,
+.qws-partition-handle--s {
+  cursor: ns-resize;
+}
+
+.qws-partition-handle--e,
+.qws-partition-handle--w {
+  cursor: ew-resize;
+}
+
+.qws-partition-vertex {
+  width: var(--qws-partition-vertex-size, 11px);
+  height: var(--qws-partition-vertex-size, 11px);
+  margin-left: var(--qws-partition-vertex-offset, -5.5px);
+  margin-top: var(--qws-partition-vertex-offset, -5.5px);
+  border-radius: 2px;
+  cursor: grab;
+}
+
+.qws-partition-vertex.is-active {
+  border-width: 2px;
+  border-color: var(--qws-color-warning);
+  background: var(--qws-color-warning);
+}
+
+.qws-partition-segments {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.qws-partition-segment-hit {
+  stroke: transparent;
+  stroke-width: var(--qws-partition-edge-hit, 12px);
+  pointer-events: stroke;
+  cursor: copy;
+}
+
+.qws-partition-edge-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--qws-partition-plus-size, 13px);
+  height: var(--qws-partition-plus-size, 13px);
+  margin-left: calc(var(--qws-partition-plus-size, 13px) / -2);
+  margin-top: calc(var(--qws-partition-plus-size, 13px) / -2);
+  border-radius: 50%;
+  border-style: dashed;
+  color: var(--qws-color-accent-strong);
+  font-size: var(--qws-partition-plus-font, 11px);
+  line-height: 1;
+  cursor: copy;
+  opacity: 0.85;
+}
+
+.qws-partition-edge-plus:hover {
+  border-style: solid;
+  background: var(--qws-color-accent-ghost);
+  opacity: 1;
+}
+
+/* ================================ 工具栏 ================================ */
+
+.qws-partition-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: var(--qws-space-2) 0;
+}
+
+.qws-partition-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 46px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--qws-radius-sm);
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: 10px;
+  line-height: 1.1;
+  transition: background-color var(--qws-transition-fast), color var(--qws-transition-fast);
+}
+
+.qws-partition-tool:hover:not(:disabled) {
+  background: var(--qws-color-surface-3);
+  color: var(--qws-color-text);
+}
+
+.qws-partition-tool.is-active {
+  border-color: var(--qws-color-warning);
+  background: var(--qws-color-accent-ghost);
+  color: var(--qws-color-warning);
+}
+
+.qws-partition-tool:disabled {
+  opacity: 0.4;
+}
+
+.qws-partition-tool__label {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.qws-partition-tools__divider {
+  width: 32px;
+  height: 1px;
+  margin: var(--qws-space-1) 0;
+  background: var(--qws-color-border);
+}
+
+.qws-partition-tools__spacer {
+  flex: 1;
+}
+
+.qws-partition-tools__status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 0 4px var(--qws-space-1);
+  color: var(--qws-color-text-3);
+  font-size: 9px;
+  line-height: 1.3;
+  text-align: center;
+  word-break: break-word;
+}
+
+.qws-partition-tools__status-line.is-accent {
+  color: var(--qws-color-warning);
+}
+
+/* ================================ 结构树 ================================ */
+
+.qws-tree {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-13);
+}
+
+.qws-tree--loading {
+  padding: var(--qws-space-4);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+}
+
+.qws-tree__header {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  flex: none;
+  height: 32px;
+  padding: 0 var(--qws-space-2) 0 var(--qws-space-3);
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-tree__header-title {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  letter-spacing: 0.08em;
+}
+
+.qws-tree__header-count {
+  margin-right: auto;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-tree__body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--qws-space-1) 0 var(--qws-space-2);
+  overflow: auto;
+}
+
+.qws-tree__group {
+  margin-bottom: var(--qws-space-1);
+}
+
+.qws-tree__group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 var(--qws-space-3);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  letter-spacing: 0.06em;
+}
+
+.qws-tree__group-title--button {
+  cursor: pointer;
+}
+
+.qws-tree__group-title--button:hover {
+  background: var(--qws-color-surface-3);
+}
+
+.qws-tree__group-title.is-selected {
+  background: var(--qws-color-accent-ghost);
+  box-shadow: inset 2px 0 0 var(--qws-color-accent);
+  color: var(--qws-color-text-2);
+}
+
+.qws-tree__group-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-tree__group-warn {
+  padding: 0 4px;
+  border: 1px solid var(--qws-color-warning);
+  border-radius: var(--qws-radius-sm);
+  color: var(--qws-color-warning);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-tree__group-empty {
+  padding: 2px 12px 6px 24px;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-tree__category {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 var(--qws-space-2) 0 10px;
+  cursor: default;
+  user-select: none;
+}
+
+.qws-tree__category:hover {
+  background: var(--qws-color-surface-3);
+}
+
+.qws-tree__category.is-selected {
+  background: var(--qws-color-accent-ghost);
+  box-shadow: inset 2px 0 0 var(--qws-color-accent);
+}
+
+.qws-tree__category.is-disabled {
+  opacity: 0.45;
+}
+
+.qws-tree__category.is-dragging,
+.qws-tree__container.is-dragging {
+  opacity: 0.5;
+}
+
+.qws-tree__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--qws-color-text-3);
+}
+
+.qws-tree__chevron:hover {
+  color: var(--qws-color-text);
+}
+
+.qws-tree__category-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--qws-tree-color);
+  transform: rotate(45deg);
+}
+
+.qws-tree__category-dot.is-complete {
+  background: var(--qws-tree-color);
+}
+
+.qws-tree__category-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qws-color-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-tree__disabled {
+  display: inline-flex;
+  flex: none;
+  color: var(--qws-color-text-3);
+}
+
+.qws-tree__progress {
+  flex: none;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-tree__progress.is-complete {
+  color: var(--qws-color-success);
+}
+
+.qws-tree__containers {
+  display: flex;
+  flex-direction: column;
+}
+
+.qws-tree__container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--qws-space-2) 0 28px;
+  color: var(--qws-color-text-2);
+  cursor: default;
+  user-select: none;
+}
+
+.qws-tree__container:hover {
+  background: var(--qws-color-surface-3);
+}
+
+.qws-tree__container.is-selected {
+  background: var(--qws-color-accent-ghost);
+  box-shadow: inset 2px 0 0 var(--qws-color-accent);
+  color: var(--qws-color-text);
+}
+
+.qws-tree__container-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--qws-tree-color);
+  transform: rotate(45deg);
+}
+
+.qws-tree__container-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--qws-font-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-tree__container-count {
+  flex: none;
+  color: var(--qws-color-text-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-tree__empty-row {
+  padding: 2px 0 4px 28px;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+/* 拖拽插入指示 */
+.qws-tree__category.is-drop-before::before,
+.qws-tree__category.is-drop-after::after,
+.qws-tree__category.is-drop-end::after,
+.qws-tree__container.is-drop-before::before,
+.qws-tree__container.is-drop-after::after,
+.qws-tree__group-title.is-drop-end::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: var(--qws-space-2);
+  z-index: 1;
+  height: 2px;
+  background: var(--qws-color-accent);
+  pointer-events: none;
+}
+
+.qws-tree__category.is-drop-before::before,
+.qws-tree__container.is-drop-before::before {
+  top: -1px;
+}
+
+.qws-tree__category.is-drop-after::after,
+.qws-tree__category.is-drop-end::after,
+.qws-tree__container.is-drop-after::after,
+.qws-tree__group-title.is-drop-end::after {
+  bottom: -1px;
+}
+
+.qws-tree__container.is-drop-before::before,
+.qws-tree__container.is-drop-after::after {
+  left: 28px;
+}
+
+.qws-tree__group-title.is-drop-end {
+  position: relative;
+}
+
+.qws-tree__rename {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.qws-tree__rename-input.qws-input {
+  height: 24px;
+  font-size: var(--qws-font-12);
+}
+
+.qws-tree__rename-error {
+  overflow: hidden;
+  color: var(--qws-color-danger);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-tree__new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--qws-space-1);
+  flex: none;
+  height: 36px;
+  border: 0;
+  border-top: 1px solid var(--qws-color-border);
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+}
+
+.qws-tree__new:hover {
+  background: var(--qws-color-accent-ghost);
+  color: var(--qws-color-accent-strong);
+}
+
+/* ================================ 检查器 ================================ */
+
+.qws-partition-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-5);
+  padding: var(--qws-space-4);
+  color: var(--qws-color-text);
+}
+
+.qws-partition-inspector__empty {
+  padding: var(--qws-space-6) var(--qws-space-4);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+  text-align: center;
+}
+
+.qws-partition-inspector__head {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+}
+
+.qws-partition-inspector__head--overview {
+  align-items: flex-start;
+}
+
+.qws-partition-inspector__title {
+  font-size: var(--qws-font-16);
+  font-weight: 500;
+}
+
+.qws-partition-inspector__subtitle {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+}
+
+.qws-partition-inspector__state {
+  margin-left: auto;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-inspector__state.is-complete {
+  color: var(--qws-color-success);
+}
+
+.qws-partition-inspector__title-input .qws-input {
+  height: 32px;
+  font-size: var(--qws-font-15);
+  font-weight: 500;
+}
+
+.qws-partition-overview__summary {
+  padding: var(--qws-space-2) var(--qws-space-3);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-2);
+  padding-top: var(--qws-space-4);
+  border-top: 1px solid var(--qws-color-border);
+}
+
+.qws-partition-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--qws-space-2);
+}
+
+.qws-partition-section__title {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  letter-spacing: 0.08em;
+}
+
+.qws-partition-section__extra {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-section--danger {
+  border-top-color: var(--qws-color-danger);
+}
+
+.qws-partition-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--qws-space-3);
+}
+
+.qws-partition-row__label {
+  flex: none;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-row__value {
+  min-width: 0;
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-13);
+  text-align: right;
+  word-break: break-word;
+}
+
+.qws-partition-hint {
+  margin: 0;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  line-height: 1.6;
+}
+
+.qws-partition-hint.is-warning {
+  color: var(--qws-color-warning);
+}
+
+.qws-partition-error {
+  margin: 0;
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-11);
+  line-height: 1.5;
+}
+
+.qws-partition-static {
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-13);
+}
+
+.qws-partition-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-4);
+}
+
+.qws-partition-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.qws-partition-commit__error {
+  color: var(--qws-color-danger);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.qws-partition-commit__textarea {
+  min-height: 64px;
+}
+
+.qws-partition-progress {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--qws-color-surface-3);
+}
+
+.qws-partition-progress__fill {
+  height: 100%;
+  background: var(--qws-color-accent);
+  transition: width var(--qws-transition-fast);
+}
+
+/* 清单 */
+.qws-partition-checklist__count {
+  color: var(--qws-color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-checklist__count.is-complete {
+  color: var(--qws-color-success);
+}
+
+.qws-partition-checklist__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+}
+
+.qws-partition-checklist__summary .qws-partition-progress {
+  flex: 1;
+}
+
+.qws-partition-checklist__percent {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-checklist__state {
+  margin-left: auto;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-checklist__state.is-complete {
+  color: var(--qws-color-success);
+}
+
+.qws-partition-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qws-partition-checklist__row {
+  position: relative;
+  display: flex;
+  gap: var(--qws-space-1);
+  padding: 5px 4px 5px 0;
+  border-radius: var(--qws-radius-sm);
+}
+
+.qws-partition-checklist__row:hover {
+  background: var(--qws-color-surface-2);
+}
+
+.qws-partition-checklist__row.is-dragging {
+  opacity: 0.5;
+}
+
+.qws-partition-checklist__row.is-drop-before::before,
+.qws-partition-checklist__row.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 4px;
+  height: 2px;
+  background: var(--qws-color-accent);
+}
+
+.qws-partition-checklist__row.is-drop-before::before {
+  top: -1px;
+}
+
+.qws-partition-checklist__row.is-drop-after::after {
+  bottom: -1px;
+}
+
+.qws-partition-checklist__grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  padding-top: 4px;
+  color: var(--qws-color-text-3);
+  cursor: grab;
+}
+
+.qws-partition-checklist__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qws-partition-checklist__line {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  min-width: 0;
+}
+
+.qws-partition-checklist__line .qws-checkbox {
+  flex: none;
+}
+
+.qws-partition-checklist__name {
+  flex: 1;
+}
+
+.qws-partition-checklist__name .qws-input {
+  height: 24px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--qws-font-13);
+}
+
+.qws-partition-checklist__name .qws-input:hover,
+.qws-partition-checklist__name .qws-input:focus {
+  border-color: var(--qws-color-border);
+  background: var(--qws-color-surface);
+}
+
+.qws-partition-checklist__row.is-checked .qws-partition-checklist__name .qws-input {
+  color: var(--qws-color-text-2);
+}
+
+.qws-partition-checklist__note .qws-input {
+  height: 22px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-checklist__note .qws-input:hover,
+.qws-partition-checklist__note .qws-input:focus {
+  border-color: var(--qws-color-border);
+  background: var(--qws-color-surface);
+}
+
+.qws-partition-checklist__add {
+  display: flex;
+  gap: var(--qws-space-2);
+  padding-top: var(--qws-space-1);
+}
+
+/* 颜色 / 链接 / 反查 */
+.qws-partition-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.qws-partition-color {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--qws-radius-sm);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.qws-partition-color.is-active {
+  outline: 2px solid var(--qws-color-text);
+  outline-offset: 1px;
+}
+
+.qws-partition-linked {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qws-partition-linked__row {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  min-width: 0;
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-partition-linked__row--button {
+  width: 100%;
+  padding: 5px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--qws-color-border);
+  background: transparent;
+  color: var(--qws-color-text);
+  text-align: left;
+}
+
+.qws-partition-linked__row--button:hover {
+  background: var(--qws-color-surface-2);
+}
+
+.qws-partition-linked__main {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--qws-color-text);
+  text-align: left;
+}
+
+.qws-partition-linked__main:hover {
+  background: var(--qws-color-surface-2);
+}
+
+.qws-partition-linked__type {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  color: var(--qws-color-text-3);
+  font-size: 10px;
+}
+
+.qws-partition-linked__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--qws-font-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-partition-linked__meta {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--qws-color-text-3);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-partition-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qws-partition-links__label {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  font-size: var(--qws-font-12);
+}
+
+.qws-partition-links__count {
+  margin-left: auto;
+  color: var(--qws-color-text-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-reverse {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qws-partition-reverse button {
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--qws-radius-sm);
+  background: transparent;
+  color: var(--qws-color-accent-strong);
+  font-size: var(--qws-font-12);
+  text-align: left;
+}
+
+.qws-partition-reverse button:hover {
+  background: var(--qws-color-accent-ghost);
+}
+
+.qws-partition-current-container {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: var(--qws-space-2);
+  border: 1px dashed var(--qws-color-accent);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-accent-ghost);
+  color: var(--qws-color-accent-strong);
+  font-size: var(--qws-font-12);
+  text-align: left;
+}
+
+.qws-partition-current-container:hover {
+  background: var(--qws-color-accent-ghost-strong);
+}
+
+.qws-partition-current-container__label {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-current-container__name {
+  font-weight: 500;
+}
+
+.qws-partition-current-container__arrow {
+  margin-left: auto;
+  font-size: var(--qws-font-11);
+}
+
+.qws-partition-element-title {
+  overflow: hidden;
+  padding: var(--qws-space-2);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+  font-size: var(--qws-font-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 弹层内控件 */
+.qws-partition-segmented {
+  display: flex;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+}
+
+.qws-partition-segment {
+  flex: 1;
+  height: 28px;
+  border: 0;
+  border-left: 1px solid var(--qws-color-border);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+}
+
+.qws-partition-segment:first-child {
+  border-left: 0;
+}
+
+.qws-partition-segment:hover {
+  background: var(--qws-color-surface-3);
+}
+
+.qws-partition-segment.is-active {
+  background: var(--qws-color-accent-ghost);
+  color: var(--qws-color-accent-strong);
+  box-shadow: inset 0 -2px 0 var(--qws-color-accent);
+}
+
+.qws-partition-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-2);
+}
+
+.qws-partition-choice__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--qws-space-2);
+  padding: var(--qws-space-2);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  cursor: pointer;
+}
+
+.qws-partition-choice__option:hover {
+  background: var(--qws-color-surface-2);
+}
+
+.qws-partition-choice__option.is-active {
+  border-color: var(--qws-color-accent);
+  background: var(--qws-color-accent-ghost);
+}
+
+.qws-partition-choice__option input {
+  margin-top: 3px;
+}
+
+.qws-partition-choice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qws-partition-choice__title {
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-13);
+}
+
+.qws-partition-choice__desc {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  line-height: 1.5;
+}
+
+.qws-partition-tabs {
+  display: flex;
+  gap: var(--qws-space-1);
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-partition-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--qws-space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-13);
+}
+
+.qws-partition-tab:hover {
+  background: var(--qws-color-surface-3);
+}
+
+.qws-partition-tab.is-active {
+  border-bottom-color: var(--qws-color-accent);
+  color: var(--qws-color-accent-strong);
+}
+
+.qws-partition-tab__count {
+  padding: 0 4px;
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-3);
+  color: var(--qws-color-text-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qws-partition-template {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-4);
+}
+
+.qws-partition-template__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-1);
+  max-height: 320px;
+  overflow: auto;
+}
+
+.qws-partition-template__row {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+}
+
+.qws-partition-template__order {
+  flex: none;
+  width: 20px;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.qws-partition-template__add {
+  display: flex;
+  gap: var(--qws-space-2);
+}

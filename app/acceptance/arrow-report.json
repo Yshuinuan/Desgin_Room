@@ -1,0 +1,36 @@
+{
+  "startedAt": "2026-11-25T12:50:21.185Z",
+  "passed": 3,
+  "failed": 0,
+  "results": [
+    {
+      "name": "旧画布箭头缺字段：加载默认 2.5 / 4，检查器显示中 / 4 号色",
+      "status": "pass",
+      "detail": {
+        "activeStroke": "中",
+        "activeColor": 4,
+        "strokeWidth": "2.5px"
+      }
+    },
+    {
+      "name": "箭头整体移动 20px，端点一起动；保存后旧字段补齐",
+      "status": "pass",
+      "detail": {
+        "startDx": 20,
+        "endDx": 20,
+        "rawDefaults": {
+          "strokeWidth": 2.5,
+          "colorIndex": 4
+        }
+      }
+    },
+    {
+      "name": "改粗细 / 颜色后持久化，报告不读新字段",
+      "status": "pass",
+      "detail": {
+        "strokeWidth": 4,
+        "colorIndex": 0
+      }
+    }
+  ]
+}

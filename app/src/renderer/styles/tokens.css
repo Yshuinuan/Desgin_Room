@@ -1,0 +1,97 @@
+/**
+ * 奇物收藏室 · 中性浅色 token（R15、D3）
+ * 所有颜色 / 间距 / 字号 / 圆角 / 层级 / 布局尺寸集中在这里；组件与页面只引用变量。
+ * 视觉后置：不做双主题、深色画布、切角皮肤、装饰动效。
+ */
+
+:root {
+  color-scheme: light;
+
+  /* 颜色 */
+  --qws-color-bg: #f3f1ec;
+  --qws-color-bg-alt: #eae7df;
+  --qws-color-surface: #fffefb;
+  --qws-color-surface-2: #f8f6f1;
+  --qws-color-surface-3: #efebe2;
+  --qws-color-border: #d9d3c7;
+  --qws-color-border-strong: #c1b9aa;
+  --qws-color-text: #2c2923;
+  --qws-color-text-2: #6b6457;
+  --qws-color-text-3: #978f7f;
+  --qws-color-accent: #5a6a8c;
+  --qws-color-accent-strong: #45546f;
+  --qws-color-accent-ghost: rgba(90, 106, 140, 0.1);
+  --qws-color-accent-ghost-strong: rgba(90, 106, 140, 0.18);
+  --qws-color-danger: #a4402f;
+  --qws-color-danger-ghost: rgba(164, 64, 47, 0.1);
+  --qws-color-warning: #96671c;
+  --qws-color-success: #3d6a4e;
+  --qws-color-cyan: #2f7480;
+  --qws-color-overlay: rgba(35, 32, 27, 0.32);
+  --qws-color-grid: rgba(70, 64, 52, 0.08);
+  --qws-color-grid-major: rgba(70, 64, 52, 0.14);
+  --qws-color-canvas: #fbfaf6;
+  --qws-color-on-accent: #fbfaf6;
+
+  /* 间距（4 的倍数） */
+  --qws-space-1: 4px;
+  --qws-space-2: 8px;
+  --qws-space-3: 12px;
+  --qws-space-4: 16px;
+  --qws-space-5: 20px;
+  --qws-space-6: 24px;
+  --qws-space-8: 32px;
+  --qws-space-10: 40px;
+  --qws-space-12: 48px;
+  --qws-space-16: 64px;
+
+  /* 字号 */
+  --qws-font-11: 11px;
+  --qws-font-12: 12px;
+  --qws-font-13: 13px;
+  --qws-font-14: 14px;
+  --qws-font-15: 15px;
+  --qws-font-16: 16px;
+  --qws-font-20: 20px;
+  --qws-line-tight: 1.25;
+  --qws-line-normal: 1.5;
+  --qws-line-relaxed: 1.7;
+
+  /* 字体 */
+  --qws-font-sans: system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC',
+    'Noto Sans SC', sans-serif;
+  --qws-font-mono: ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+
+  /* 圆角 */
+  --qws-radius-0: 0;
+  --qws-radius-sm: 2px;
+  --qws-radius-md: 4px;
+
+  /* 阴影 */
+  --qws-shadow-1: 0 1px 2px rgba(43, 40, 35, 0.06), 0 4px 12px rgba(43, 40, 35, 0.05);
+  --qws-shadow-2: 0 2px 6px rgba(43, 40, 35, 0.1), 0 10px 28px rgba(43, 40, 35, 0.08);
+
+  /* 层级 */
+  --qws-z-base: 0;
+  --qws-z-canvas-hint: 5;
+  --qws-z-panel: 50;
+  --qws-z-topbar: 100;
+  --qws-z-overlay: 200;
+  --qws-z-modal: 300;
+  --qws-z-menu: 350;
+  --qws-z-toast: 400;
+
+  /* 布局尺寸 */
+  --qws-topbar-height: 44px;
+  --qws-statusbar-height: 28px;
+  --qws-toolstrip-width: 56px;
+  --qws-tree-width: 240px;
+  --qws-inspector-width: 320px;
+  --qws-workspace-toolbar-height: 40px;
+  --qws-control-height: 30px;
+  --qws-control-height-sm: 24px;
+
+  /* 动效（只允许 120ms 以内的浮层淡入） */
+  --qws-transition-fast: 80ms ease-out;
+  --qws-transition: 120ms ease-out;
+}

@@ -1,0 +1,51 @@
+{
+  "startedAt": "2026-11-25T12:50:34.146Z",
+  "passed": 5,
+  "failed": 0,
+  "results": [
+    {
+      "name": "X 关闭：无指针捕获 / 无 preventDefault / 焦点回工具按钮",
+      "status": "pass",
+      "detail": {
+        "pointerdown": 2,
+        "active": {
+          "tag": "BUTTON",
+          "text": "词条",
+          "cls": "qws-canvas-tool"
+        }
+      }
+    },
+    {
+      "name": "Esc 关闭：无指针捕获",
+      "status": "pass",
+      "detail": {
+        "captures": 0
+      }
+    },
+    {
+      "name": "点遮罩关闭：无指针捕获",
+      "status": "pass",
+      "detail": {
+        "captures": 0
+      }
+    },
+    {
+      "name": "空名称 disabled；新建并插入落卡",
+      "status": "pass",
+      "detail": {
+        "name": "P6弹窗词条1795611029448",
+        "cardsBefore": 0,
+        "cardsAfter": 1,
+        "termsBefore": 3
+      }
+    },
+    {
+      "name": "选已有词条：落卡并关闭",
+      "status": "pass",
+      "detail": {
+        "cardsBefore": 1,
+        "cardsAfter": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-electron/
+release/
+
+# 日志
+*.log
+npm-debug.log*
+
+# 本地数据 / 临时数据目录（QWS_DATA_ROOT 指向本目录时不被提交）
+.qws-data/
+.tmp/
+test-data/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.local

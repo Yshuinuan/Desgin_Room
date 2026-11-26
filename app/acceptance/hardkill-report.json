@@ -1,0 +1,33 @@
+{
+  "startedAt": "2026-11-24T18:44:17.150Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-hardkill",
+  "observations": [
+    {
+      "delay": 0,
+      "note": "初始备注",
+      "marker": "强退标记-1"
+    },
+    {
+      "delay": 150,
+      "note": "初始备注",
+      "marker": "强退标记-2"
+    },
+    {
+      "delay": 900,
+      "note": "初始备注",
+      "marker": "强退标记-3"
+    },
+    {
+      "delay": 1200,
+      "note": "初始备注",
+      "marker": "强退标记-4"
+    },
+    {
+      "delay": 2000,
+      "note": "强退标记-5",
+      "marker": "强退标记-5"
+    }
+  ],
+  "passed": true,
+  "note": "5 次强退均保持 JSON 可解析；最后一次未落盘的修改允许丢失，文件未损坏"
+}

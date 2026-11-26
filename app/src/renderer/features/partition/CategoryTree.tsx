@@ -1,0 +1,711 @@
+/**
+ * 划分态左结构树（P2）：服装套 / 动作条目 / 未分类三组，
+ * 类别与容器的选中、右键菜单、组内拖拽排序与跨组移动（R2、R16、R17）。
+ *
+ * - 类别顺序 = 全局章序，但拖拽只允许在同类型组内（R16）；
+ * - 容器可拖到别的类别或未分类，落点标题查重失败时命令层拒绝并提示；
+ * - `?category` / `?container` 与 URL 中途变化都会选中、展开、滚动到可见，不写数据。
+ */
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+} from 'react';
+import { useSearchParams, useLocation } from 'react-router-dom';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  EyeOff,
+  Plus,
+} from 'lucide-react';
+
+import { CATEGORY_KIND_LABELS, CONTAINER_COLORS } from '../../../shared/constants';
+import type { Container } from '../../../shared/types';
+import { useCharacterDoc, useCharacterStore } from '../../stores/characterStore';
+import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
+import { openContextMenu, toast, type ContextMenuEntry } from '../../stores/uiStore';
+import { IconButton, Input, isImeEnter } from '../../ui';
+import {
+  moveCategory,
+  moveContainer,
+  refillCurrentContainer,
+  renameCategory,
+  renameContainer,
+  toggleCategoryDisabled,
+  deleteContainer,
+} from './partitionCommands';
+import {
+  buildPartitionTree,
+  CATEGORY_KIND_ORDER,
+  effectiveCategoryId,
+  UNCATEGORIZED_KEY,
+  validateCategoryName,
+  validateContainerTitle,
+  type CategoryTreeNode,
+  type DropPosition,
+} from './partitionLogic';
+import { partitionUiActions, usePartitionUiStore } from './partitionStore';
+import { usePartitionSelectionSync } from './partitionSync';
+import { CreateCategoryDialog } from './CreateCategoryDialog';
+import { DeleteCategoryDialog } from './DeleteCategoryDialog';
+import { TemplateEditorDialog } from './TemplateEditorDialog';
+import './partition.css';
+
+type DragItem = { kind: 'category' | 'container'; id: string };
+
+type DropTarget =
+  | { kind: 'category'; id: string; position: DropPosition }
+  | { kind: 'container'; id: string; position: DropPosition }
+  | { kind: 'uncategorized' };
+
+interface RenameState {
+  kind: 'category' | 'container';
+  id: string;
+  value: string;
+  error: string | null;
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function diamondStyle(color: string | null): CSSProperties {
+  return { '--qws-tree-color': color ?? 'var(--qws-color-border-strong)' } as CSSProperties;
+}
+
+export function CategoryTree() {
+  const doc = useCharacterDoc();
+  const characterId = useCharacterStore((state) => state.characterId);
+  const containerIds = useSelectionStore((state) => state.containerIds);
+  const selectedCategoryId = usePartitionUiStore((state) => state.selectedCategoryId);
+  const collapsedCategoryIds = usePartitionUiStore((state) => state.collapsedCategoryIds);
+  const uncategorizedCollapsed = usePartitionUiStore((state) => state.uncategorizedCollapsed);
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const categoryParam = searchParams.get('category');
+  const containerParam = searchParams.get('container');
+  const [dragItem, setDragItem] = useState<DragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [renaming, setRenaming] = useState<RenameState | null>(null);
+  const dragRef = useRef<DragItem | null>(null);
+  const appliedParamRef = useRef('');
+  const rowRefs = useRef(new Map<string, HTMLElement>());
+  const previousCharacterRef = useRef<string | null>(null);
+  const uncategorizedRef = useRef<HTMLDivElement | null>(null);
+
+  usePartitionSelectionSync();
+
+  const tree = useMemo(() => (doc ? buildPartitionTree(doc) : null), [doc]);
+  const selectedContainerSet = useMemo(() => new Set(containerIds), [containerIds]);
+
+  /* 模板：结构树 / 检查器共用；失败时命令层退回内置默认模板。 */
+  useEffect(() => {
+    void partitionUiActions.loadTemplates();
+  }, []);
+
+  /* 切角色：清空本模块的 UI 选择（P0 已清元素 / 容器选择）。 */
+  useEffect(() => {
+    if (previousCharacterRef.current === null) {
+      previousCharacterRef.current = characterId;
+      return;
+    }
+    if (previousCharacterRef.current !== characterId) {
+      previousCharacterRef.current = characterId;
+      partitionUiActions.resetForCharacter();
+      selectionActions.clearContainers();
+    }
+  }, [characterId]);
+
+  /* R17：读取 ?category / ?container；URL 中途变化（含同值再次跳转）都重新应用。
+     只选中与展开，不写数据。 */
+  useEffect(() => {
+    if (!doc) return;
+    if (!categoryParam && !containerParam) {
+      appliedParamRef.current = '';
+      return;
+    }
+    const key = `${location.key}\u0000${categoryParam ?? ''}\u0000${containerParam ?? ''}`;
+    if (appliedParamRef.current === key) return;
+    appliedParamRef.current = key;
+
+    partitionUiActions.setTool('select');
+    if (categoryParam) {
+      const category = doc.categories.find((item) => item.id === categoryParam);
+      if (category) {
+        partitionUiActions.selectCategory(category.id);
+        partitionUiActions.expandCategory(category.id);
+      }
+    }
+    if (containerParam) {
+      const container = doc.containers.find((item) => item.id === containerParam);
+      if (container) {
+        const context = effectiveCategoryId(doc, container);
+        if (context) partitionUiActions.expandCategory(context);
+        partitionUiActions.selectContainer(container.id, context);
+        partitionUiActions.setFocus('container');
+      }
+    }
+  }, [categoryParam, containerParam, doc, location.key]);
+
+  /* 选中的容器在折叠的类别里：自动展开；并滚动到可见（R17）。 */
+  useEffect(() => {
+    if (!doc) return;
+    for (const id of containerIds) {
+      const container = doc.containers.find((item) => item.id === id);
+      if (!container) continue;
+      const context = effectiveCategoryId(doc, container);
+      if (context) partitionUiActions.expandCategory(context);
+    }
+  }, [containerIds, doc]);
+
+  useEffect(() => {
+    const targetId =
+      containerIds.length > 0 ? containerIds[containerIds.length - 1] : selectedCategoryId;
+    if (!targetId) return;
+    const node =
+      targetId === UNCATEGORIZED_KEY
+        ? uncategorizedRef.current
+        : rowRefs.current.get(targetId) ?? null;
+    node?.scrollIntoView({ block: 'nearest' });
+  }, [containerIds, selectedCategoryId]);
+
+  const allCategoryIds = useMemo(
+    () => (doc ? doc.categories.map((category) => category.id) : []),
+    [doc],
+  );
+
+  const validateRename = (state: RenameState): string | null => {
+    if (!doc) return '角色尚未加载完成';
+    if (state.kind === 'category') {
+      const result = validateCategoryName(doc.categories, state.value, state.id);
+      return result.ok ? null : result.error;
+    }
+    const container = doc.containers.find((item) => item.id === state.id);
+    if (!container) return '容器不存在';
+    const result = validateContainerTitle(
+      doc,
+      effectiveCategoryId(doc, container),
+      state.value,
+      state.id,
+    );
+    return result.ok ? null : result.error;
+  };
+
+  const startRename = (kind: 'category' | 'container', id: string, value: string): void => {
+    setRenaming({ kind, id, value, error: null });
+  };
+
+  const commitRename = (): void => {
+    if (!renaming) return;
+    const error = validateRename(renaming);
+    if (error) {
+      setRenaming({ ...renaming, error });
+      return;
+    }
+    const result =
+      renaming.kind === 'category'
+        ? renameCategory(renaming.id, renaming.value)
+        : renameContainer(renaming.id, renaming.value);
+    if (!result.ok) {
+      setRenaming({ ...renaming, error: result.error });
+      return;
+    }
+    setRenaming(null);
+  };
+
+  const cancelRename = (): void => setRenaming(null);
+
+  const clearDrag = (): void => {
+    dragRef.current = null;
+    setDragItem(null);
+    setDropTarget(null);
+  };
+
+  const beginDrag = (event: ReactDragEvent<HTMLElement>, item: DragItem): void => {
+    if (isTypingTarget(event.target)) {
+      event.preventDefault();
+      return;
+    }
+    dragRef.current = item;
+    setDragItem(item);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', `${item.kind}:${item.id}`);
+  };
+
+  const dropPositionOf = (event: ReactDragEvent<HTMLElement>): 'before' | 'after' => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  };
+
+  const handleCategoryDragOver = (
+    event: ReactDragEvent<HTMLElement>,
+    node: CategoryTreeNode,
+  ): void => {
+    const dragged = dragRef.current;
+    if (!dragged) return;
+    if (dragged.kind === 'category') {
+      const draggedCategory = doc?.categories.find((category) => category.id === dragged.id);
+      if (!draggedCategory || draggedCategory.kind !== node.category.kind) return;
+      if (dragged.id === node.category.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+      setDropTarget({ kind: 'category', id: node.category.id, position: dropPositionOf(event) });
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTarget({ kind: 'category', id: node.category.id, position: 'end' });
+  };
+
+  const handleContainerDragOver = (
+    event: ReactDragEvent<HTMLElement>,
+    container: Container,
+  ): void => {
+    const dragged = dragRef.current;
+    if (!dragged || dragged.kind !== 'container') return;
+    if (dragged.id === container.id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTarget({ kind: 'container', id: container.id, position: dropPositionOf(event) });
+  };
+
+  const handleUncategorizedDragOver = (event: ReactDragEvent<HTMLElement>): void => {
+    const dragged = dragRef.current;
+    if (!dragged || dragged.kind !== 'container') return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTarget({ kind: 'uncategorized' });
+  };
+
+  const handleDrop = (event: ReactDragEvent<HTMLElement>): void => {
+    const dragged = dragRef.current;
+    const target = dropTarget;
+    if (!dragged || !target || !doc) {
+      clearDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    clearDrag();
+
+    if (dragged.kind === 'category') {
+      if (target.kind !== 'category') return;
+      if (target.id === dragged.id || target.position === 'end') return;
+      void moveCategory(dragged.id, target.id, target.position);
+      return;
+    }
+
+    if (target.kind === 'category') {
+      if (!doc.categories.some((category) => category.id === target.id)) return;
+      partitionUiActions.expandCategory(target.id);
+      void moveContainer(dragged.id, target.id, null, 'end');
+      return;
+    }
+    if (target.kind === 'container') {
+      if (target.id === dragged.id) return;
+      const targetContainer = doc.containers.find((item) => item.id === target.id);
+      if (!targetContainer) return;
+      void moveContainer(
+        dragged.id,
+        effectiveCategoryId(doc, targetContainer),
+        target.id,
+        target.position === 'end' ? 'after' : target.position,
+      );
+      return;
+    }
+    void moveContainer(dragged.id, null, null, 'end');
+  };
+
+  const categoryMenu = (event: ReactMouseEvent<HTMLElement>, node: CategoryTreeNode): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    const { category } = node;
+    const items: ContextMenuEntry[] = [
+      {
+        id: 'select-category',
+        label: '选中此类别',
+        onSelect: () => partitionUiActions.selectCategory(category.id),
+      },
+      {
+        id: 'rename-category',
+        label: '重命名',
+        onSelect: () => startRename('category', category.id, category.name),
+      },
+      {
+        id: 'toggle-category',
+        label: category.disabled ? '启用此类别' : '停用此类别',
+        onSelect: () => toggleCategoryDisabled(category.id),
+      },
+      {
+        id: 'edit-template',
+        label: '编辑模板',
+        onSelect: () => partitionUiActions.openTemplateEditor(),
+      },
+      { id: 'separator', separator: true },
+      {
+        id: 'delete-category',
+        label: '删除类别',
+        danger: true,
+        onSelect: () => partitionUiActions.requestDeleteCategory(category.id),
+      },
+    ];
+    openContextMenu(event.clientX, event.clientY, items);
+  };
+
+  const containerMenu = (event: ReactMouseEvent<HTMLElement>, container: Container): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    const context = doc ? effectiveCategoryId(doc, container) : null;
+    const select = (): void => partitionUiActions.selectContainer(container.id, context);
+    const items: ContextMenuEntry[] = [
+      { id: 'select-container', label: '选中此容器', onSelect: select },
+      {
+        id: 'rename-container',
+        label: '重命名',
+        onSelect: () => startRename('container', container.id, container.title),
+      },
+      {
+        id: 'refill-container',
+        label: '补挂元素',
+        onSelect: () => {
+          select();
+          refillCurrentContainer();
+        },
+      },
+      { id: 'separator', separator: true },
+      {
+        id: 'delete-container',
+        label: '删除容器',
+        danger: true,
+        onSelect: () => {
+          select();
+          void deleteContainer(container.id);
+        },
+      },
+    ];
+    openContextMenu(event.clientX, event.clientY, items);
+  };
+
+  const renderRenameInput = (state: RenameState): ReactElement => (
+    <span className="qws-tree__rename" onPointerDown={(event) => event.stopPropagation()}>
+      <Input
+        className="qws-tree__rename-input"
+        value={state.value}
+        autoFocus
+        aria-label="重命名"
+        onChange={(event) => {
+          const value = event.target.value;
+          setRenaming({ ...state, value, error: validateRename({ ...state, value }) });
+        }}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (isImeEnter(event)) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commitRename();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            cancelRename();
+          }
+        }}
+        onBlur={() => {
+          const error = validateRename(state);
+          if (error) {
+            toast(`名称未保存：${error}`, 'warning');
+            cancelRename();
+            return;
+          }
+          commitRename();
+        }}
+      />
+      {state.error && <span className="qws-tree__rename-error">{state.error}</span>}
+    </span>
+  );
+
+  const renderContainerRow = (container: Container): ReactElement => {
+    const selected = selectedContainerSet.has(container.id);
+    const color = CONTAINER_COLORS[container.colorIndex] ?? CONTAINER_COLORS[0];
+    const isDropBefore =
+      dropTarget?.kind === 'container' &&
+      dropTarget.id === container.id &&
+      dropTarget.position === 'before';
+    const isDropAfter =
+      dropTarget?.kind === 'container' &&
+      dropTarget.id === container.id &&
+      dropTarget.position === 'after';
+    const isRenaming = renaming?.kind === 'container' && renaming.id === container.id;
+    const context = doc ? effectiveCategoryId(doc, container) : null;
+
+    return (
+      <div
+        key={container.id}
+        ref={(node) => {
+          if (node) rowRefs.current.set(container.id, node);
+          else rowRefs.current.delete(container.id);
+        }}
+        role="treeitem"
+        aria-selected={selected}
+        className={[
+          'qws-tree__container',
+          selected ? 'is-selected' : '',
+          dragItem?.kind === 'container' && dragItem.id === container.id ? 'is-dragging' : '',
+          isDropBefore ? 'is-drop-before' : '',
+          isDropAfter ? 'is-drop-after' : '',
+          isRenaming ? 'is-renaming' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        draggable={!isRenaming}
+        onClick={() => {
+          if (isRenaming) return;
+          partitionUiActions.selectContainer(container.id, context);
+        }}
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          startRename('container', container.id, container.title);
+        }}
+        onContextMenu={(event) => containerMenu(event, container)}
+        onDragStart={(event) => beginDrag(event, { kind: 'container', id: container.id })}
+        onDragEnd={clearDrag}
+        onDragOver={(event) => handleContainerDragOver(event, container)}
+        onDrop={handleDrop}
+      >
+        <span className="qws-tree__container-dot" style={diamondStyle(color)} aria-hidden="true" />
+        {isRenaming ? (
+          renderRenameInput(renaming)
+        ) : (
+          <span className="qws-tree__container-title">{container.title || '（未命名容器）'}</span>
+        )}
+        <span className="qws-tree__container-count" title="关联元素数">
+          {container.elementIds.length}
+        </span>
+      </div>
+    );
+  };
+
+  const renderCategory = (node: CategoryTreeNode): ReactElement => {
+    const { category, progress } = node;
+    const expanded = !collapsedCategoryIds.includes(category.id);
+    const selected = selectedCategoryId === category.id;
+    const complete = progress.total > 0 && progress.checked === progress.total;
+    const firstColor =
+      node.containers.length > 0
+        ? CONTAINER_COLORS[node.containers[0].colorIndex] ?? CONTAINER_COLORS[0]
+        : null;
+    const isDropBefore =
+      dropTarget?.kind === 'category' &&
+      dropTarget.id === category.id &&
+      (dropTarget.position === 'before' || dropTarget.position === 'end') &&
+      dragItem?.kind === 'category';
+    const isDropAfter =
+      dropTarget?.kind === 'category' &&
+      dropTarget.id === category.id &&
+      (dropTarget.position === 'after' || dropTarget.position === 'end') &&
+      dragItem?.kind === 'category';
+    const isContainerDrop =
+      dropTarget?.kind === 'category' && dropTarget.id === category.id && dragItem?.kind === 'container';
+    const isRenaming = renaming?.kind === 'category' && renaming.id === category.id;
+
+    return (
+      <div className="qws-tree__category-block" key={category.id}>
+        <div
+          ref={(node2) => {
+            if (node2) rowRefs.current.set(category.id, node2);
+            else rowRefs.current.delete(category.id);
+          }}
+          role="treeitem"
+          aria-selected={selected}
+          aria-expanded={expanded}
+          className={[
+            'qws-tree__category',
+            selected ? 'is-selected' : '',
+            category.disabled ? 'is-disabled' : '',
+            dragItem?.kind === 'category' && dragItem.id === category.id ? 'is-dragging' : '',
+            isDropBefore ? 'is-drop-before' : '',
+            isDropAfter ? 'is-drop-after' : '',
+            isContainerDrop ? 'is-drop-end' : '',
+            isRenaming ? 'is-renaming' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          draggable={!isRenaming}
+          onClick={() => {
+            if (!isRenaming) partitionUiActions.selectCategory(category.id);
+          }}
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            startRename('category', category.id, category.name);
+          }}
+          onContextMenu={(event) => categoryMenu(event, node)}
+          onDragStart={(event) => beginDrag(event, { kind: 'category', id: category.id })}
+          onDragEnd={clearDrag}
+          onDragOver={(event) => handleCategoryDragOver(event, node)}
+          onDrop={handleDrop}
+        >
+          <button
+            type="button"
+            className="qws-tree__chevron"
+            aria-label={expanded ? '收起容器' : '展开容器'}
+            tabIndex={-1}
+            onClick={(event) => {
+              event.stopPropagation();
+              partitionUiActions.toggleCategoryCollapsed(category.id);
+            }}
+          >
+            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </button>
+          <span
+            className={`qws-tree__category-dot${complete ? ' is-complete' : ''}`}
+            style={diamondStyle(firstColor)}
+            aria-hidden="true"
+          />
+          {isRenaming ? (
+            renderRenameInput(renaming)
+          ) : (
+            <span className="qws-tree__category-name" title={category.name}>
+              {category.name}
+            </span>
+          )}
+          {category.disabled && (
+            <span className="qws-tree__disabled" title="已停用：不进报告、不计总进度">
+              <EyeOff size={12} />
+            </span>
+          )}
+          <span className={`qws-tree__progress${complete ? ' is-complete' : ''}`}>
+            {progress.checked}/{progress.total}
+          </span>
+        </div>
+        {expanded && (
+          <div className="qws-tree__containers">
+            {node.containers.length === 0 ? (
+              <div className="qws-tree__empty-row">还没有容器</div>
+            ) : (
+              node.containers.map(renderContainerRow)
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!doc || !tree) {
+    return <div className="qws-tree qws-tree--loading">正在加载结构…</div>;
+  }
+
+  const uncategorizedOnly = tree.uncategorizedOnlyElementCount;
+  const allCollapsed =
+    allCategoryIds.length > 0 && allCategoryIds.every((id) => collapsedCategoryIds.includes(id));
+
+  return (
+    <div className="qws-tree">
+      <div className="qws-tree__header">
+        <span className="qws-tree__header-title">结构</span>
+        <span className="qws-tree__header-count">
+          {tree.outfit.length + tree.action.length} 类 · {doc.containers.length} 容器
+        </span>
+        <IconButton
+          label={allCollapsed ? '展开全部类别' : '折叠全部类别'}
+          size="sm"
+          onClick={() =>
+            allCollapsed
+              ? partitionUiActions.expandAllCategories()
+              : partitionUiActions.collapseAllCategories(allCategoryIds)
+          }
+        >
+          {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
+        </IconButton>
+      </div>
+
+      <div
+        className="qws-tree__body"
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropTarget(null);
+        }}
+      >
+        {CATEGORY_KIND_ORDER.map((kind) => {
+          const nodes = kind === 'outfit' ? tree.outfit : tree.action;
+          return (
+            <section className="qws-tree__group" key={kind}>
+              <div className="qws-tree__group-title">
+                <span>{CATEGORY_KIND_LABELS[kind]}</span>
+                <span className="qws-tree__group-count">{nodes.length}</span>
+              </div>
+              {nodes.length === 0 ? (
+                <div className="qws-tree__group-empty">
+                  还没有{CATEGORY_KIND_LABELS[kind]}类别
+                </div>
+              ) : (
+                nodes.map(renderCategory)
+              )}
+            </section>
+          );
+        })}
+
+        {tree.uncategorized.length > 0 && (
+          <section className="qws-tree__group qws-tree__group--uncategorized">
+            <div
+              ref={uncategorizedRef}
+              className={[
+                'qws-tree__group-title',
+                'qws-tree__group-title--button',
+                selectedCategoryId === UNCATEGORIZED_KEY ? 'is-selected' : '',
+                dropTarget?.kind === 'uncategorized' ? 'is-drop-end' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => partitionUiActions.toggleUncategorizedCollapsed()}
+              onDragOver={handleUncategorizedDragOver}
+              onDrop={handleDrop}
+            >
+              <button
+                type="button"
+                className="qws-tree__chevron"
+                aria-label={uncategorizedCollapsed ? '展开未分类' : '收起未分类'}
+                tabIndex={-1}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  partitionUiActions.toggleUncategorizedCollapsed();
+                }}
+              >
+                {uncategorizedCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+              </button>
+              <span>未分类</span>
+              <span className="qws-tree__group-count">{tree.uncategorized.length} 个容器</span>
+              {uncategorizedOnly > 0 && (
+                <span className="qws-tree__group-warn" title="只被未归类容器关联，不算未归档">
+                  {uncategorizedOnly} 元素仅在此
+                </span>
+              )}
+            </div>
+            {!uncategorizedCollapsed && tree.uncategorized.map(renderContainerRow)}
+          </section>
+        )}
+      </div>
+
+      <button type="button" className="qws-tree__new" onClick={() => partitionUiActions.openCreateCategory()}>
+        <Plus size={14} aria-hidden="true" />
+        新建类别
+      </button>
+
+      <CreateCategoryDialog />
+      <DeleteCategoryDialog />
+      <TemplateEditorDialog />
+    </div>
+  );
+}

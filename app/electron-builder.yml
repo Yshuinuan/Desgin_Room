@@ -1,0 +1,42 @@
+appId: com.qiwu.collectionroom
+productName: 奇物收藏室
+copyright: 奇物收藏室
+# 直接用 npm install 已下载的 Electron 运行时，打包时不再从 GitHub 拉取。
+electronVersion: 45.4.1
+electronDist: node_modules/electron/dist
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+asar: true
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: dir
+      arch:
+        - x64
+nsis:
+  artifactName: 奇物收藏室-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 奇物收藏室
+  uninstallDisplayName: 奇物收藏室
+  # 用户数据在「文档\奇物收藏室」，卸载器不得删除；应用数据目录也不动。
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+mac:
+  category: public.app-category.graphics-design
+linux:
+  target:
+    - dir
+  category: Graphics

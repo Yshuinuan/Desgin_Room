@@ -1,0 +1,103 @@
+{
+  "startedAt": "2026-11-25T12:49:49.892Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-ime-e2e",
+  "passed": 13,
+  "failed": 0,
+  "results": [
+    {
+      "name": "1 首页快速新建",
+      "status": "pass",
+      "detail": {
+        "createdName": "Miko"
+      }
+    },
+    {
+      "name": "2 角色表单（新建 / 编辑）",
+      "status": "pass",
+      "detail": {
+        "createdName": "表单角色"
+      }
+    },
+    {
+      "name": "3 顶栏角色切换器",
+      "status": "pass",
+      "detail": {
+        "switchedTo": "2r7amwi0608z"
+      }
+    },
+    {
+      "name": "4 全局搜索",
+      "status": "pass",
+      "detail": {
+        "searched": "巫女别名"
+      }
+    },
+    {
+      "name": "5 词条选择器（搜索 / 新建）",
+      "status": "pass",
+      "detail": {
+        "cards": 2,
+        "terms": 4
+      }
+    },
+    {
+      "name": "6 清单新增项",
+      "status": "pass",
+      "detail": {
+        "before": 10,
+        "after": 11
+      }
+    },
+    {
+      "name": "7 类别改名",
+      "status": "pass",
+      "detail": {
+        "renamed": "改后巫女服"
+      }
+    },
+    {
+      "name": "8 容器标题（CommitInput）",
+      "status": "pass",
+      "detail": {
+        "renamed": "改后上衣层"
+      }
+    },
+    {
+      "name": "9 模板项新增",
+      "status": "pass",
+      "detail": {
+        "before": 10,
+        "after": 11
+      }
+    },
+    {
+      "name": "10 画布检查器箭头标签",
+      "status": "pass",
+      "detail": {
+        "label": "IME检查器标签"
+      }
+    },
+    {
+      "name": "11 画布内联箭头标签",
+      "status": "pass",
+      "detail": {
+        "label": "IME内联标签"
+      }
+    },
+    {
+      "name": "12 画布文本编辑（组合期不换行 / 不提交）",
+      "status": "pass",
+      "detail": {
+        "text": "IME文本内容"
+      }
+    },
+    {
+      "name": "13 新建类别表单",
+      "status": "pass",
+      "detail": {
+        "before": 4,
+        "after": 5
+      }
+    }
+  ]
+}

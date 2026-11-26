@@ -1,0 +1,410 @@
+/**
+ * 词条库页面（R1–R9、R12）：左侧列表 + 右侧详情 / 编辑。
+ * - 搜索 200ms 防抖，类型 / 空词条筛选与三种排序可叠加；
+ * - `/terms?term=<id>` 深链接选中词条，不存在时提示并回列表；
+ * - 引用扫描只在进入页面、窗口聚焦、词条增删后做（R13）；
+ * - 切换词条 / 新建前先 flush 编辑器的未保存内容。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Plus, Search, X } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+
+import type { TermWithStats } from '../../../shared/types';
+import {
+  termActions,
+  toast,
+  useTerms,
+  useTermStatus,
+  useTermStore,
+} from '../../stores';
+import { Button, Checkbox, EmptyState, IconButton, Input, Select, Tag } from '../../ui';
+import { TermEditor, type TermEditorFlushResult, type TermEditorHandle } from './TermEditor';
+import { useDebouncedValue, useWindowFocus } from './useTermHooks';
+import { useTermReferenceScan } from './useTermReferenceScan';
+import {
+  TERM_KIND_FILTERS,
+  TERM_SORT_OPTIONS,
+  countEmptyTerms,
+  filterAndSortTerms,
+  isEmptyTerm,
+  termKindLabel,
+  type TermFilterState,
+  type TermKindFilter,
+  type TermSortMode,
+} from './termLogic';
+import './terms.css';
+
+const SEARCH_DEBOUNCE_MS = 200;
+
+function referenceCountOf(term: TermWithStats, counts: Map<string, number> | null): number {
+  return counts?.get(term.id) ?? term.referenceCount;
+}
+
+export function TermsPage() {
+  const terms = useTerms();
+  const status = useTermStatus();
+  const scan = useTermReferenceScan();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const editorRef = useRef<TermEditorHandle>(null);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [queryInput, setQueryInput] = useState('');
+  const debouncedQuery = useDebouncedValue(queryInput, SEARCH_DEBOUNCE_MS);
+  const [kindFilter, setKindFilter] = useState<TermKindFilter>('all');
+  const [emptyOnly, setEmptyOnly] = useState(false);
+  const [sort, setSort] = useState<TermSortMode>('recent');
+
+  const selectedTerm = selectedId ? terms.find((term) => term.id === selectedId) ?? null : null;
+  const urlTermId = searchParams.get('term');
+  /**
+   * 上一次已经处理过的 URL term。
+   * state 与 URL 不是同一次提交：点「新建词条」时会先 setCreating/setSelectedId，再 router 把 URL 清掉；
+   * 中间那次 render 的 urlTermId 还是旧值，若不记录，就会把刚打开的新建稿重新选中回旧词条。
+   */
+  const handledUrlTermRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (status === 'idle') void termActions.load();
+  }, [status]);
+
+  // 窗口重新聚焦：刷新词条与引用数（R13；不在每次渲染做）。
+  useWindowFocus(() => {
+    if (useTermStore.getState().status !== 'loading') void termActions.load();
+  });
+
+  const filters = useMemo<TermFilterState>(
+    () => ({ query: debouncedQuery, kind: kindFilter, emptyOnly, sort }),
+    [debouncedQuery, kindFilter, emptyOnly, sort],
+  );
+  const visibleTerms = useMemo(() => filterAndSortTerms(terms, filters), [terms, filters]);
+  const emptyCount = useMemo(() => countEmptyTerms(terms), [terms]);
+  const hasNarrowingFilter = Boolean(queryInput.trim()) || kindFilter !== 'all' || emptyOnly;
+
+  const selectTermById = useCallback(
+    async (termId: string | null, options: { syncUrl?: boolean } = {}): Promise<boolean> => {
+      const syncUrl = options.syncUrl ?? true;
+      if (!creating && selectedId === termId) return true;
+
+      const result: TermEditorFlushResult | undefined = await editorRef.current?.flush();
+      if (result && !result.ok) {
+        toast(result.error, 'error', 5000);
+        return false;
+      }
+      setSelectedId(termId);
+      setCreating(false);
+      if (syncUrl) {
+        setSearchParams(termId ? { term: termId } : {}, { replace: true });
+      }
+      return true;
+    },
+    [creating, selectedId, setSearchParams],
+  );
+
+  const openCreate = useCallback(async (): Promise<void> => {
+    const result: TermEditorFlushResult | undefined = await editorRef.current?.flush();
+    if (result && !result.ok) {
+      toast(result.error, 'error', 5000);
+      return;
+    }
+    setSelectedId(null);
+    setCreating(true);
+    setSearchParams({}, { replace: true });
+  }, [setSearchParams]);
+
+  // 深链接：`/terms?term=<id>` 选中词条；不存在时提示并回列表（R4、AC10）。
+  useEffect(() => {
+    if (!urlTermId) {
+      handledUrlTermRef.current = null;
+      return;
+    }
+    if (urlTermId === handledUrlTermRef.current) return;
+    if (urlTermId === selectedId) {
+      handledUrlTermRef.current = urlTermId;
+      return;
+    }
+    // 词条列表还没就绪时不要提前标记「已处理」，否则加载完成后会错过深链接。
+    if (status !== 'ready') return;
+
+    handledUrlTermRef.current = urlTermId;
+    const found = terms.find((term) => term.id === urlTermId);
+    if (!found) {
+      // store 可能还没包含刚在别处创建的词条：先刷新一次再判定，避免误报「不存在」。
+      void (async () => {
+        const refreshed = await termActions.load();
+        if (!refreshed.ok) {
+          handledUrlTermRef.current = null;
+          toast(`词条列表刷新失败：${refreshed.error.message}`, 'error', 5000);
+          return;
+        }
+        if (refreshed.data.some((term) => term.id === urlTermId)) {
+          void selectTermById(urlTermId, { syncUrl: false });
+          return;
+        }
+        toast('词条不存在或已删除', 'warning', 4000);
+        void selectTermById(null, { syncUrl: false });
+        setSearchParams({}, { replace: true });
+      })();
+      return;
+    }
+    void selectTermById(urlTermId, { syncUrl: false });
+    // selectTermById 内部会 flush 当前编辑；失败时停留在原处，URL 由用户下一次选择修正。
+  }, [urlTermId, selectedId, creating, status, terms, selectTermById, setSearchParams]);
+
+  // 选中的词条在别处被删 / 刷新后消失。
+  useEffect(() => {
+    if (!selectedId || status !== 'ready') return;
+    if (terms.some((term) => term.id === selectedId)) return;
+    setSelectedId(null);
+    setSearchParams({}, { replace: true });
+    toast('选中的词条已不存在', 'warning', 4000);
+  }, [terms, status, selectedId, setSearchParams]);
+
+  const handleCreated = (termId: string): void => {
+    setCreating(false);
+    setSelectedId(termId);
+    setSearchParams({ term: termId }, { replace: true });
+    void scan.refresh();
+  };
+
+  const handleDeleted = (termId: string): void => {
+    if (selectedId === termId) setSelectedId(null);
+    setCreating(false);
+    setSearchParams({}, { replace: true });
+    void scan.refresh();
+  };
+
+  const clearFilters = (): void => {
+    setQueryInput('');
+    setKindFilter('all');
+    setEmptyOnly(false);
+    setSort('recent');
+  };
+
+  const listStatus = ((): 'ready' | 'loading' | 'error' => {
+    if (status === 'loading' && terms.length === 0) return 'loading';
+    if (status === 'error' && terms.length === 0) return 'error';
+    return 'ready';
+  })();
+
+  return (
+    <div className="qws-terms">
+      <header className="qws-terms__header">
+        <div>
+          <h1 className="qws-terms__title">词条库</h1>
+          <p className="qws-terms__description">
+            跨角色复用的概念资产。名称全局唯一；画布上的词条卡只存 id，改名后自动跟随。
+          </p>
+        </div>
+        <div className="qws-terms__stats" aria-live="polite">
+          共 {terms.length} 个词条 · 空词条 {emptyCount}
+        </div>
+      </header>
+
+      <div className="qws-terms__toolbar">
+        <div className="qws-terms__search">
+          <Search size={14} aria-hidden="true" className="qws-terms__search-icon" />
+          <Input
+            value={queryInput}
+            placeholder="搜索名称、别名、一句话、要点"
+            aria-label="搜索词条"
+            onChange={(event) => setQueryInput(event.target.value)}
+          />
+          {queryInput && (
+            <IconButton
+              className="qws-terms__search-clear"
+              size="sm"
+              label="清空搜索"
+              onClick={() => setQueryInput('')}
+            >
+              <X size={13} />
+            </IconButton>
+          )}
+        </div>
+
+        <div className="qws-terms__filters" role="group" aria-label="按类型筛选">
+          {TERM_KIND_FILTERS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`qws-terms__chip${kindFilter === option.value ? ' is-active' : ''}`}
+              aria-pressed={kindFilter === option.value}
+              onClick={() => setKindFilter(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+          <div className="qws-terms__filter-spacer" />
+          <Checkbox
+            checked={emptyOnly}
+            onChange={setEmptyOnly}
+            label={`只看空词条（${emptyCount}）`}
+          />
+          <label className="qws-terms__sort">
+            <span>排序</span>
+            <Select
+              value={sort}
+              aria-label="排序方式"
+              onChange={(event) => setSort(event.target.value as TermSortMode)}
+            >
+              {TERM_SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </div>
+      </div>
+
+      {emptyOnly && (
+        <div className="qws-terms__empty-note">
+          只看空词条（{emptyCount} 个）：没有一句话、也没有要点。别名、类型、参考图不算内容。
+        </div>
+      )}
+
+      {scan.status === 'error' && (
+        <div className="qws-terms__warning" role="status">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>{scan.error}；卡片仍显示主进程统计的引用数，可能偏低。</span>
+          <Button size="sm" variant="ghost" onClick={() => void scan.refresh()}>
+            重新统计
+          </Button>
+        </div>
+      )}
+
+      {status === 'error' && terms.length > 0 && (
+        <div className="qws-terms__warning" role="status">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>词条刷新失败，当前显示的是上次加载的数据。</span>
+          <Button size="sm" variant="ghost" onClick={() => void termActions.load()}>
+            重试
+          </Button>
+        </div>
+      )}
+
+      <div className="qws-terms__body">
+        <section className="qws-terms__list-pane" aria-label="词条列表">
+          <div className="qws-terms__list-head">
+            <Button variant="primary" size="sm" onClick={() => void openCreate()}>
+              <Plus size={14} aria-hidden="true" />
+              新建词条
+            </Button>
+            <span className="qws-terms__list-count">
+              {visibleTerms.length === terms.length
+                ? `${terms.length} 个`
+                : `${visibleTerms.length} / ${terms.length} 个`}
+            </span>
+          </div>
+
+          <div className="qws-terms__list-scroll">
+            {listStatus === 'loading' ? (
+              <div className="qws-terms__state">正在加载词条…</div>
+            ) : listStatus === 'error' ? (
+              <div className="qws-terms__state qws-terms__state--error">
+                <p>{useTermStore.getState().error ?? '词条读取失败'}</p>
+                <Button size="sm" onClick={() => void termActions.load()}>
+                  重试
+                </Button>
+              </div>
+            ) : terms.length === 0 ? (
+              <EmptyState
+                title="还没有词条"
+                description="建一个，词条可以跨角色复用。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => void openCreate()}>
+                    新建词条
+                  </Button>
+                }
+              />
+            ) : visibleTerms.length === 0 ? (
+              <EmptyState
+                title="没有匹配的词条"
+                description="换个关键词，或清空筛选条件。"
+                action={
+                  <Button size="sm" onClick={clearFilters}>
+                    清空筛选
+                  </Button>
+                }
+              />
+            ) : (
+              <ul className="qws-terms__cards">
+                {visibleTerms.map((term) => {
+                  const empty = isEmptyTerm(term);
+                  const count = referenceCountOf(term, scan.counts);
+                  const selected = !creating && term.id === selectedId;
+                  return (
+                    <li key={term.id}>
+                      <button
+                        type="button"
+                        className={`qws-term-card${selected ? ' is-selected' : ''}${
+                          empty ? ' is-empty' : ''
+                        }`}
+                        aria-current={selected ? 'true' : undefined}
+                        onClick={() => void selectTermById(term.id)}
+                      >
+                        <span className="qws-term-card__top">
+                          <span className="qws-term-card__name">{term.name}</span>
+                          <span className="qws-term-card__kind">{termKindLabel(term.kind)}</span>
+                        </span>
+                        <span className="qws-term-card__summary">
+                          {term.summary.trim() || '还没有一句话'}
+                        </span>
+                        <span className="qws-term-card__footer">
+                          <span className="qws-term-card__references">引用 {count}</span>
+                          {empty && <Tag tone="warning">空</Tag>}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {hasNarrowingFilter && visibleTerms.length > 0 && (
+              <div className="qws-terms__list-foot">
+                <Button size="sm" variant="ghost" onClick={clearFilters}>
+                  清空筛选
+                </Button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="qws-terms__detail" aria-label="词条详情">
+          {creating ? (
+            <TermEditor
+              key="new"
+              ref={editorRef}
+              term={null}
+              onCreated={handleCreated}
+              onDeleted={handleDeleted}
+            />
+          ) : selectedTerm ? (
+            <TermEditor
+              key={selectedTerm.id}
+              ref={editorRef}
+              term={selectedTerm}
+              onCreated={handleCreated}
+              onDeleted={handleDeleted}
+            />
+          ) : (
+            <div className="qws-terms__guide">
+              <EmptyState
+                title="选择一个词条"
+                description="从左侧列表选择词条查看详情；也可以新建一个，稍后补内容。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => void openCreate()}>
+                    <Plus size={14} aria-hidden="true" />
+                    新建词条
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

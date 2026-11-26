@@ -1,0 +1,435 @@
+/**
+ * 划分与清单命令层（P2）：所有数据修改只从这里走 `characterActions.commit`。
+ *
+ * - 一次拖动 / 一次绘制 / 一次勾选 = 一次 commit（撤销粒度与保存节流交给 P0）；
+ * - 参数 / 名称校验失败不写数据，只给可读提示（R15）；
+ * - 删除容器 / 类别先确认并显示影响数量（R11）。
+ */
+
+import { CATEGORY_KIND_LABELS } from '../../../shared/constants';
+import type { CanvasDoc, CategoryKind, ContainerShape, Point } from '../../../shared/types';
+import { characterActions, useCharacterStore } from '../../stores/characterStore';
+import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
+import { confirm, toast } from '../../stores/uiStore';
+import {
+  addChecklistItemInDoc,
+  associateElementsInDoc,
+  categoryDeleteImpact,
+  createCategoryInDoc,
+  createContainerInDoc,
+  deleteCategoryInDoc,
+  deleteChecklistItemInDoc,
+  deleteContainerInDoc,
+  effectiveCategoryId,
+  findTemplate,
+  moveCategoryInDoc,
+  moveChecklistItemInDoc,
+  moveContainerInDoc,
+  moveContainerToCategoryInDoc,
+  refillContainerInDoc,
+  removeAssociationInDoc,
+  setElementAssociationInDoc,
+  updateCategoryInDoc,
+  updateChecklistItemInDoc,
+  updateContainerInDoc,
+  updateContainerShapeInDoc,
+  validateCategoryName,
+  validateContainerTitle,
+  containerDeleteImpact,
+  UNCATEGORIZED_KEY,
+  type CategoryPatch,
+  type ContainerPatch,
+  type DropPosition,
+} from './partitionLogic';
+import { partitionUiActions, usePartitionUiStore } from './partitionStore';
+
+function currentDoc(): CanvasDoc | null {
+  const state = useCharacterStore.getState();
+  if (state.status !== 'ready' || !state.doc) return null;
+  return state.doc;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 执行一次可撤销修改；mutator 抛错时 store 不会被改，提示后返回错误。 */
+function commitDoc(mutator: (draft: CanvasDoc) => void, fallbackMessage = '操作失败'): string | null {
+  if (!currentDoc()) return '角色尚未加载完成';
+  try {
+    characterActions.commit(mutator);
+    return null;
+  } catch (error) {
+    const message = messageOf(error) || fallbackMessage;
+    toast(message, 'error');
+    return message;
+  }
+}
+
+function primaryContainerId(): string | null {
+  const ids = useSelectionStore.getState().containerIds;
+  return ids.length > 0 ? ids[ids.length - 1] : null;
+}
+
+function groupContext(categoryId: string | null): string {
+  return categoryId ?? UNCATEGORIZED_KEY;
+}
+
+/* ------------------------------------------------------------------ */
+/* 类别                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface CreateCategoryResult {
+  ok: boolean;
+  error?: string;
+  id?: string;
+}
+
+/** 重命名结果只暴露成功/错误，具体名称类型由逻辑层保证。 */
+export type RenameResult = { ok: true } | { ok: false; error: string };
+
+/** 新建类别：校验名称 → 复制当前全局模板 → 追加章序 → 选中。 */
+export async function createCategory(input: {
+  kind: CategoryKind;
+  name: string;
+  typeLabel?: string | null;
+}): Promise<CreateCategoryResult> {
+  const doc = currentDoc();
+  if (!doc) return { ok: false, error: '角色尚未加载完成' };
+  const validation = validateCategoryName(doc.categories, input.name);
+  if (!validation.ok) return { ok: false, error: validation.error };
+
+  if (!usePartitionUiStore.getState().templates) {
+    await partitionUiActions.loadTemplates();
+  }
+  const template = findTemplate(usePartitionUiStore.getState().templates, input.kind);
+
+  let createdId: string | null = null;
+  const error = commitDoc((draft) => {
+    const category = createCategoryInDoc(draft, {
+      kind: input.kind,
+      name: validation.name,
+      typeLabel: input.typeLabel ?? null,
+      template,
+    });
+    createdId = category.id;
+  });
+  if (error) return { ok: false, error };
+  if (!createdId) return { ok: false, error: '创建类别失败' };
+
+  partitionUiActions.selectCategory(createdId);
+  partitionUiActions.expandCategory(createdId);
+  toast(`已创建${CATEGORY_KIND_LABELS[input.kind]}「${validation.name}」`, 'success');
+  return { ok: true, id: createdId };
+}
+
+export function renameCategory(categoryId: string, rawName: string): RenameResult {
+  const doc = currentDoc();
+  if (!doc) return { ok: false, error: '角色尚未加载完成' };
+  const validation = validateCategoryName(doc.categories, rawName, categoryId);
+  if (!validation.ok) return validation;
+  const error = commitDoc((draft) => {
+    updateCategoryInDoc(draft, categoryId, { name: validation.name });
+  });
+  if (error) return { ok: false, error };
+  return validation;
+}
+
+export function updateCategory(categoryId: string, patch: CategoryPatch): boolean {
+  return commitDoc((draft) => updateCategoryInDoc(draft, categoryId, patch)) === null;
+}
+
+export function toggleCategoryDisabled(categoryId: string): void {
+  const doc = currentDoc();
+  const category = doc?.categories.find((item) => item.id === categoryId);
+  if (!category) return;
+  const next = !category.disabled;
+  const error = commitDoc((draft) => {
+    updateCategoryInDoc(draft, categoryId, { disabled: next });
+  });
+  if (error === null) {
+    toast(next ? `已停用「${category.name}」` : `已启用「${category.name}」`, 'info');
+  }
+}
+
+export function deleteCategory(categoryId: string, mode: 'keep-containers' | 'delete-containers'): boolean {
+  const doc = currentDoc();
+  const category = doc?.categories.find((item) => item.id === categoryId);
+  if (!doc || !category) return false;
+  const error = commitDoc((draft) => deleteCategoryInDoc(draft, categoryId, mode));
+  if (error) return false;
+  if (usePartitionUiStore.getState().selectedCategoryId === categoryId) {
+    partitionUiActions.clearTreeSelection();
+  }
+  if (usePartitionUiStore.getState().focus === 'category') partitionUiActions.fallbackFocus();
+  toast(
+    mode === 'delete-containers'
+      ? `已删除类别「${category.name}」及其容器（元素未删除）`
+      : `已删除类别「${category.name}」，容器已转入未分类`,
+    'success',
+  );
+  return true;
+}
+
+export async function moveCategory(
+  categoryId: string,
+  targetCategoryId: string | null,
+  position: DropPosition,
+): Promise<boolean> {
+  const error = commitDoc((draft) => moveCategoryInDoc(draft, categoryId, targetCategoryId, position));
+  if (error) return false;
+  const saved = await characterActions.forceSave();
+  if (!saved) {
+    characterActions.undo();
+    toast('排序保存失败，已回滚；请在状态条重试保存', 'error');
+    return false;
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 容器                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface CreateContainerResult {
+  ok: boolean;
+  error?: string;
+  id?: string;
+}
+
+/** 按当前选中类别创建容器（未选类别则归未分类），创建时做一次自动关联。 */
+export function createContainer(shape: ContainerShape): CreateContainerResult {
+  const doc = currentDoc();
+  if (!doc) return { ok: false, error: '角色尚未加载完成' };
+  const selected = usePartitionUiStore.getState().selectedCategoryId;
+  const categoryId =
+    selected && selected !== UNCATEGORIZED_KEY && doc.categories.some((item) => item.id === selected)
+      ? selected
+      : null;
+
+  let createdId: string | null = null;
+  const error = commitDoc((draft) => {
+    const container = createContainerInDoc(draft, { shape, categoryId });
+    createdId = container.id;
+  });
+  if (error) return { ok: false, error };
+  if (!createdId) return { ok: false, error: '创建容器失败' };
+
+  partitionUiActions.selectContainer(createdId, groupContext(categoryId));
+  partitionUiActions.setTool('select');
+  toast('已创建容器，落在容器内的元素已自动关联', 'success');
+  return { ok: true, id: createdId };
+}
+
+export function updateContainerShape(containerId: string, shape: ContainerShape): boolean {
+  return commitDoc((draft) => updateContainerShapeInDoc(draft, containerId, shape)) === null;
+}
+
+export function updateContainer(containerId: string, patch: ContainerPatch): boolean {
+  return commitDoc((draft) => updateContainerInDoc(draft, containerId, patch)) === null;
+}
+
+export function deleteContainer(containerId: string): Promise<boolean> {
+  return (async () => {
+    const doc = currentDoc();
+    const container = doc?.containers.find((item) => item.id === containerId);
+    if (!doc || !container) return false;
+    const impact = containerDeleteImpact(doc, containerId);
+    const extra =
+      impact.newlyUnarchived > 0
+        ? `；其中 ${impact.newlyUnarchived} 个元素会变成未归档`
+        : '';
+    const accepted = await confirm({
+      title: '删除容器？',
+      message: `「${container.title}」将从报告与画布移除，${impact.links} 条关联会解除，元素保留${extra}。`,
+      confirmLabel: '删除容器',
+      danger: true,
+    });
+    if (!accepted) return false;
+    const error = commitDoc((draft) => deleteContainerInDoc(draft, containerId));
+    if (error) return false;
+    const selected = useSelectionStore.getState().containerIds;
+    if (selected.includes(containerId)) {
+      selectionActions.setContainers(selected.filter((id) => id !== containerId));
+    }
+    if (usePartitionUiStore.getState().focus === 'container') partitionUiActions.fallbackFocus();
+    toast(`已删除容器「${container.title}」，元素未删除`, 'success');
+    return true;
+  })();
+}
+
+export function moveContainerToCategory(containerId: string, categoryId: string | null): boolean {
+  const doc = currentDoc();
+  const container = doc?.containers.find((item) => item.id === containerId);
+  if (!doc || !container) return false;
+  const target = categoryId && doc.categories.some((item) => item.id === categoryId) ? categoryId : null;
+  if ((effectiveCategoryId(doc, container) ?? null) === target) return true;
+  const error = commitDoc((draft) => {
+    moveContainerToCategoryInDoc(draft, containerId, target);
+  });
+  if (error) return false;
+  if (useSelectionStore.getState().containerIds.includes(containerId)) {
+    partitionUiActions.setSelectedCategoryId(groupContext(target));
+  }
+  return true;
+}
+
+export async function moveContainer(
+  containerId: string,
+  targetCategoryId: string | null,
+  targetContainerId: string | null,
+  position: DropPosition,
+): Promise<boolean> {
+  const error = commitDoc((draft) =>
+    moveContainerInDoc(draft, containerId, targetCategoryId, targetContainerId, position),
+  );
+  if (error) return false;
+  const saved = await characterActions.forceSave();
+  if (!saved) {
+    characterActions.undo();
+    toast('排序保存失败，已回滚；请在状态条重试保存', 'error');
+    return false;
+  }
+  return true;
+}
+
+export function renameContainer(containerId: string, rawTitle: string): RenameResult {
+  const doc = currentDoc();
+  if (!doc) return { ok: false, error: '角色尚未加载完成' };
+  const container = doc.containers.find((item) => item.id === containerId);
+  if (!container) return { ok: false, error: '容器不存在' };
+  const categoryId = effectiveCategoryId(doc, container);
+  const validation = validateContainerTitle(doc, categoryId, rawTitle, containerId);
+  if (!validation.ok) return validation;
+  const error = commitDoc((draft) => {
+    updateContainerInDoc(draft, containerId, { title: validation.title });
+  });
+  if (error) return { ok: false, error };
+  return validation;
+}
+
+/* ------------------------------------------------------------------ */
+/* 关联                                                                */
+/* ------------------------------------------------------------------ */
+
+export function associateSelectionToCurrentContainer(): void {
+  const containerId = primaryContainerId();
+  if (!containerId) {
+    toast('先选中一个容器，再关联元素', 'info');
+    return;
+  }
+  const elementIds = useSelectionStore.getState().elementIds;
+  if (elementIds.length === 0) {
+    toast('先在画布上选中要关联的元素', 'info');
+    return;
+  }
+  let added = 0;
+  const error = commitDoc((draft) => {
+    added = associateElementsInDoc(draft, containerId, elementIds);
+  });
+  if (error) return;
+  toast(added > 0 ? `已关联 ${added} 个元素` : '选中的元素都已在当前容器里', added > 0 ? 'success' : 'info');
+}
+
+export function refillCurrentContainer(): void {
+  const containerId = primaryContainerId();
+  if (!containerId) {
+    toast('先选中一个容器，再补挂元素', 'info');
+    return;
+  }
+  let added = 0;
+  const error = commitDoc((draft) => {
+    added = refillContainerInDoc(draft, containerId);
+  });
+  if (error) return;
+  toast(
+    added > 0 ? `补挂 ${added} 个元素（只增加，不删除已有）` : '容器内没有可补挂的新元素',
+    added > 0 ? 'success' : 'info',
+  );
+}
+
+export function toggleElementAssociation(
+  elementId: string,
+  containerId: string,
+  associated: boolean,
+): boolean {
+  return (
+    commitDoc((draft) => setElementAssociationInDoc(draft, elementId, containerId, associated)) ===
+    null
+  );
+}
+
+export function removeElementFromContainer(containerId: string, elementId: string): void {
+  const error = commitDoc((draft) => removeAssociationInDoc(draft, containerId, elementId));
+  if (error === null) toast('已移出该元素（元素仍在画布上）', 'info');
+}
+
+export function associateElementsToCurrentContainer(elementIds: readonly string[]): boolean {
+  const containerId = primaryContainerId();
+  if (!containerId || elementIds.length === 0) return false;
+  let added = 0;
+  const error = commitDoc((draft) => {
+    added = associateElementsInDoc(draft, containerId, elementIds);
+  });
+  if (error === null && added > 0) toast(`已关联 ${added} 个元素`, 'success');
+  return error === null;
+}
+
+/* ------------------------------------------------------------------ */
+/* 清单                                                                */
+/* ------------------------------------------------------------------ */
+
+export function addChecklistItem(categoryId: string, name: string): boolean {
+  return commitDoc((draft) => addChecklistItemInDoc(draft, categoryId, name)) === null;
+}
+
+export function updateChecklistItem(
+  categoryId: string,
+  itemId: string,
+  patch: { name?: string; checked?: boolean; note?: string },
+): boolean {
+  return commitDoc((draft) => updateChecklistItemInDoc(draft, categoryId, itemId, patch)) === null;
+}
+
+export function toggleChecklistItem(categoryId: string, itemId: string, checked: boolean): void {
+  updateChecklistItem(categoryId, itemId, { checked });
+}
+
+export function deleteChecklistItem(categoryId: string, itemId: string): void {
+  commitDoc((draft) => deleteChecklistItemInDoc(draft, categoryId, itemId));
+}
+
+export function moveChecklistItem(
+  categoryId: string,
+  itemId: string,
+  targetItemId: string | null,
+  position: DropPosition,
+): boolean {
+  return (
+    commitDoc((draft) => moveChecklistItemInDoc(draft, categoryId, itemId, targetItemId, position)) ===
+    null
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 删除类别的提示数据                                                  */
+/* ------------------------------------------------------------------ */
+
+export function categoryImpact(categoryId: string): ReturnType<typeof categoryDeleteImpact> | null {
+  const doc = currentDoc();
+  if (!doc) return null;
+  if (!doc.categories.some((category) => category.id === categoryId)) return null;
+  return categoryDeleteImpact(doc, categoryId);
+}
+
+/** 删除类别弹层的确认入口（弹层选好模式后调用）。 */
+export function confirmDeleteCategory(categoryId: string, mode: 'keep-containers' | 'delete-containers'): boolean {
+  const deleted = deleteCategory(categoryId, mode);
+  if (deleted) partitionUiActions.closeDeleteCategory();
+  return deleted;
+}
+
+/** 供覆盖层把画布点转成整数坐标。 */
+export function pointToShapePoint(point: Point): Point {
+  return { x: Math.round(point.x), y: Math.round(point.y) };
+}

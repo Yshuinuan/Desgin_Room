@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-electron/
+release/
+
+# 日志
+*.log
+npm-debug.log*
+
+# 测试与运行时数据（验收脚本产物、Electron 用户数据、QWS 数据根）
+.p6/
+.qws-data/
+.tmp/
+test-data/
+win-unpacked/
+
+# 本地历史备份（app 原有的独立仓库，只保留在本机）
+.git-history-backup/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.local

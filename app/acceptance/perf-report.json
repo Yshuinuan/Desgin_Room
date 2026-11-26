@@ -1,0 +1,47 @@
+{
+  "startedAt": "2026-11-24T18:43:42.690Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-perf",
+  "roles": 100,
+  "elements": 501,
+  "containers": 100,
+  "terms": 50,
+  "results": [
+    {
+      "label": "home 100 roles",
+      "ms": 420.3,
+      "value": 100
+    },
+    {
+      "label": "workspace 501 elements",
+      "ms": 314.5,
+      "value": 501
+    },
+    {
+      "label": "canvas pan drag",
+      "ms": 741,
+      "value": true
+    },
+    {
+      "label": "partition 10 categories / 100 containers",
+      "ms": 313.8,
+      "value": {
+        "categories": 10,
+        "containers": 100
+      }
+    },
+    {
+      "label": "report 10 chapters / 100 sections",
+      "ms": 316.1,
+      "value": {
+        "chapters": 10,
+        "sections": 100
+      }
+    },
+    {
+      "label": "search 50 terms",
+      "ms": 782.5,
+      "value": true
+    }
+  ],
+  "note": "报告页 DOM 渲染耗时；P5 纯计算单测 500 元素/100 容器为 2.5ms"
+}

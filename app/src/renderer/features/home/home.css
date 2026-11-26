@@ -1,0 +1,566 @@
+/* 首页角色墙（P4）。只引用 styles/tokens.css 的变量，不改 P0 的共享样式。 */
+
+/* ------------------------------- 页面骨架 ------------------------------- */
+
+.qws-home.qws-rolewall {
+  height: 100%;
+  padding: var(--qws-space-6) var(--qws-space-10) var(--qws-space-10);
+  overflow: auto;
+}
+
+.qws-rolewall__header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--qws-space-4);
+  margin-bottom: var(--qws-space-5);
+}
+
+.qws-rolewall__heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-1);
+  min-width: 0;
+}
+
+.qws-rolewall__title {
+  font-size: var(--qws-font-20);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.qws-rolewall__hint {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+}
+
+.qws-rolewall__quick.qws-home__form {
+  max-width: 560px;
+  margin-top: 0;
+}
+
+.qws-rolewall__quick .qws-input {
+  flex: 1;
+  width: auto;
+}
+
+.qws-rolewall__quick .qws-btn {
+  flex: none;
+}
+
+/* ------------------------------- 筛选行 --------------------------------- */
+
+.qws-rolewall__filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--qws-space-2);
+  padding: var(--qws-space-2) var(--qws-space-3);
+  margin-bottom: var(--qws-space-4);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+}
+
+.qws-rolewall__chips {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+}
+
+.qws-chip {
+  height: 28px;
+  padding: 0 var(--qws-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--qws-radius-sm);
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  white-space: nowrap;
+}
+
+.qws-chip:hover:not(:disabled) {
+  border-color: var(--qws-color-border-strong);
+  color: var(--qws-color-text);
+}
+
+.qws-chip.is-active {
+  border-color: var(--qws-color-accent);
+  background: var(--qws-color-accent);
+  color: var(--qws-color-on-accent);
+}
+
+.qws-chip:disabled {
+  opacity: 0.45;
+}
+
+.qws-rolewall__field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  white-space: nowrap;
+}
+
+.qws-rolewall__field .qws-select {
+  width: auto;
+  min-width: 112px;
+  height: 28px;
+}
+
+.qws-rolewall__spacer {
+  flex: 1;
+  min-width: var(--qws-space-2);
+}
+
+/* ------------------------------- 提示条 --------------------------------- */
+
+.qws-rolewall__banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qws-space-3);
+  padding: var(--qws-space-2) var(--qws-space-3);
+  margin-bottom: var(--qws-space-3);
+  border: 1px solid var(--qws-color-warning);
+  border-radius: var(--qws-radius-sm);
+  color: var(--qws-color-warning);
+  font-size: var(--qws-font-12);
+}
+
+.qws-rolewall__banner--error {
+  border-color: var(--qws-color-danger);
+  color: var(--qws-color-danger);
+}
+
+/* --------------------------- 读取失败的角色目录 --------------------------- */
+
+.qws-rolewall__failures {
+  padding: var(--qws-space-3);
+  margin-bottom: var(--qws-space-4);
+  border: 1px solid var(--qws-color-danger);
+  border-radius: var(--qws-radius-md);
+  background: var(--qws-color-danger-ghost);
+}
+
+.qws-rolewall__failures-head {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+  margin-bottom: var(--qws-space-3);
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-12);
+}
+
+.qws-rolewall__failures-head > span {
+  flex: 1;
+}
+
+.qws-rolewall__failure-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--qws-space-3);
+}
+
+.qws-failure-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-2);
+  min-width: 0;
+  padding: var(--qws-space-3);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+}
+
+.qws-failure-card__top {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  min-width: 0;
+  color: var(--qws-color-danger);
+}
+
+.qws-failure-card__name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-13);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-failure-card__badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--qws-color-danger);
+  border-radius: 999px;
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-11);
+}
+
+.qws-failure-card__path {
+  overflow: hidden;
+  color: var(--qws-color-text-3);
+  font-family: var(--qws-font-mono);
+  font-size: var(--qws-font-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-failure-card__message {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.qws-failure-card__actions {
+  display: flex;
+  gap: var(--qws-space-2);
+  margin-top: auto;
+}
+
+/* ------------------------------- 卡片网格 ------------------------------- */
+
+.qws-rolewall__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: var(--qws-space-5);
+  align-items: start;
+}
+
+.qws-rolewall__empty {
+  padding-top: 10vh;
+}
+
+/* -------------------------------- 卡片 ---------------------------------- */
+
+.qws-rolecard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-md);
+  background: var(--qws-color-surface);
+  transition: border-color var(--qws-transition-fast), box-shadow var(--qws-transition-fast);
+}
+
+.qws-rolecard:hover {
+  border-color: var(--qws-color-border-strong);
+  box-shadow: var(--qws-shadow-1);
+}
+
+.qws-rolecard.is-current {
+  border-color: var(--qws-color-accent);
+  box-shadow: inset 0 0 0 1px var(--qws-color-accent);
+}
+
+.qws-rolecard__open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.qws-rolecard__cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: var(--qws-color-surface-3);
+}
+
+.qws-rolecard__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qws-rolecard__letter {
+  color: var(--qws-color-accent);
+  font-size: 56px;
+  font-weight: 300;
+  line-height: 1;
+  user-select: none;
+}
+
+.qws-rolecard__current {
+  position: absolute;
+  top: var(--qws-space-2);
+  left: var(--qws-space-2);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--qws-space-2);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-accent);
+  color: var(--qws-color-on-accent);
+  font-size: var(--qws-font-11);
+}
+
+.qws-rolecard__unarchived {
+  position: absolute;
+  bottom: var(--qws-space-2);
+  left: var(--qws-space-2);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--qws-space-2);
+  border: 1px solid var(--qws-color-warning);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-warning);
+  font-size: var(--qws-font-11);
+}
+
+.qws-rolecard__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--qws-space-2) var(--qws-space-3) var(--qws-space-1);
+}
+
+.qws-rolecard__name {
+  overflow: hidden;
+  font-size: var(--qws-font-15);
+  font-weight: 600;
+  line-height: var(--qws-line-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-rolecard__source {
+  overflow: hidden;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-rolecard__counts {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-rolecard__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+  margin-top: var(--qws-space-1);
+}
+
+.qws-rolecard__bar {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  background: var(--qws-color-surface-3);
+}
+
+.qws-rolecard__bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--qws-color-accent);
+}
+
+.qws-rolecard__percent {
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qws-rolecard__time {
+  padding: 0 var(--qws-space-3) var(--qws-space-2);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-rolecard__menu {
+  position: absolute;
+  top: var(--qws-space-2);
+  right: var(--qws-space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text-2);
+  opacity: 0;
+  transition: opacity var(--qws-transition-fast), background-color var(--qws-transition-fast);
+}
+
+.qws-rolecard:hover .qws-rolecard__menu,
+.qws-rolecard__menu:focus-visible {
+  opacity: 1;
+}
+
+.qws-rolecard__menu:hover {
+  background: var(--qws-color-surface-3);
+  color: var(--qws-color-text);
+}
+
+/* ------------------------------ 角色切换器 ------------------------------ */
+
+.qws-switcher {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 260px;
+}
+
+.qws-switcher__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  max-width: 260px;
+  height: 26px;
+  padding: 0 var(--qws-space-2);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+}
+
+.qws-switcher__trigger:hover:not(:disabled) {
+  background: var(--qws-color-surface-3);
+  color: var(--qws-color-text);
+}
+
+.qws-switcher__trigger:disabled {
+  opacity: 0.6;
+}
+
+.qws-switcher__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qws-switcher__panel {
+  position: absolute;
+  top: calc(100% + var(--qws-space-1));
+  right: 0;
+  z-index: var(--qws-z-menu);
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-height: 420px;
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  box-shadow: var(--qws-shadow-2);
+  animation: qws-fade-in var(--qws-transition) both;
+}
+
+.qws-switcher__filter {
+  padding: var(--qws-space-2);
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-switcher__list {
+  flex: 1;
+  min-height: 0;
+  padding: var(--qws-space-1);
+  overflow: auto;
+}
+
+.qws-switcher__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--qws-space-1) var(--qws-space-2);
+  border: 0;
+  border-radius: var(--qws-radius-sm);
+  background: transparent;
+  color: var(--qws-color-text);
+  text-align: left;
+}
+
+.qws-switcher__item:hover,
+.qws-switcher__item.is-current {
+  background: var(--qws-color-accent-ghost);
+}
+
+.qws-switcher__item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  font-size: var(--qws-font-13);
+}
+
+.qws-switcher__item-meta {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+.qws-switcher__hint {
+  padding: var(--qws-space-3);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+  text-align: center;
+}
+
+.qws-switcher__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--qws-space-2);
+  padding: var(--qws-space-3);
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-12);
+}
+
+.qws-switcher__foot {
+  padding: var(--qws-space-2);
+  border-top: 1px solid var(--qws-color-border);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
+/* ---------------------------- 新建 / 编辑弹层 --------------------------- */
+
+.qws-charform {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-3);
+}
+
+.qws-charform__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--qws-space-3);
+}
+
+.qws-charform__hint {
+  color: var(--qws-color-warning);
+  font-size: var(--qws-font-11);
+}
+
+.qws-charform__error {
+  padding: var(--qws-space-2);
+  border: 1px solid var(--qws-color-danger);
+  border-radius: var(--qws-radius-sm);
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-12);
+  word-break: break-word;
+}

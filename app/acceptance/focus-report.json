@@ -1,0 +1,41 @@
+{
+  "startedAt": "2026-11-25T12:50:06.201Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-focus-e2e",
+  "passed": 4,
+  "failed": 0,
+  "results": [
+    {
+      "name": "新建角色弹层：输入 s / shi / 巫女 焦点不跳，Esc 关闭还原焦点",
+      "status": "pass",
+      "detail": {
+        "afterEsc": {
+          "tag": "BUTTON",
+          "cls": "qws-btn qws-btn--primary qws-btn--md",
+          "placeholder": null,
+          "text": "新建角色"
+        }
+      }
+    },
+    {
+      "name": "新建类别弹层：输入不抢焦点，Esc 关闭",
+      "status": "pass",
+      "detail": {
+        "closed": true
+      }
+    },
+    {
+      "name": "模板弹层：输入不抢焦点，Esc 关闭",
+      "status": "pass",
+      "detail": {
+        "closed": true
+      }
+    },
+    {
+      "name": "词条选择器：搜索输入不抢焦点，Esc 关闭",
+      "status": "pass",
+      "detail": {
+        "closed": true
+      }
+    }
+  ]
+}
