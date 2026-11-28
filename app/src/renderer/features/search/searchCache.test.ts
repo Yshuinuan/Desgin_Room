@@ -148,7 +148,7 @@ describe('坏数据降级（R9）', () => {
     expect(index.failures).toEqual([
       { characterId: 'bad', name: '坏角色', message: 'JSON 损坏' },
     ]);
-    expect(index.warnings[0]).toContain('1 个角色读取失败');
+    expect(index.warnings[0]).toContain('1 个收藏品读取失败');
     expect(index.warnings[1]).toContain('词条读取失败');
     expect(index.terms).toHaveLength(0);
     // 好角色仍可搜；词条退化为空但角色检索可用。

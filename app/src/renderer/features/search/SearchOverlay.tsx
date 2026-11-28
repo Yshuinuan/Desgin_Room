@@ -5,6 +5,8 @@ import { Loader2, Search } from 'lucide-react';
 
 import { characterActions, toast } from '../../stores';
 import { Button, isImeEnter } from '../../ui';
+import { kindNameOf } from '../../../shared/kinds';
+import { readHomeTab } from '../home/homeModel';
 import { loadSearchIndex, peekSearchIndex } from './searchCache';
 import {
   buildSearchRoute,
@@ -13,6 +15,7 @@ import {
   snippetOf,
   type SearchIndex,
   type SearchResult,
+  type SearchScope,
   type SearchSnippet,
 } from './searchModel';
 import './search.css';
@@ -41,15 +44,15 @@ function SnippetText({ snippet }: { snippet: SearchSnippet }) {
 }
 
 /**
- * 全局搜索浮层（R5、R6、AC5、AC6）：
+ * 全局搜索浮层（R5、R6、06 §6.4）：
  * - 顶栏按钮 / Ctrl+K 打开，输入框自动聚焦，Esc 关闭；
- * - 打开时在内存里加载全部角色文档 + 词条（缓存 10 秒，有加载态）；
- * - 输入防抖 200ms，结果分组显示挂载路径，点击跳转前先强制落盘。
- *
- * 图片结果单独成「图片」组（R5 允许并入画布文字或单列，这里单列）。
+ * - 默认只搜当前首页页签的收藏品（角色 / 奇物），可切「全部搜」；词条始终全局；
+ * - 打开时在内存里加载全部收藏品文档 + 词条 + 品类配置（缓存 10 秒，有加载态）；
+ * - 输入防抖 200ms，每条收藏品结果显示品类与挂载路径，点击跳转前先强制落盘。
  */
 export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
   const navigate = useNavigate();
+  const storage = typeof localStorage === 'undefined' ? null : localStorage;
 
   const [query, setQuery] = useState('');
   const [deferred, setDeferred] = useState('');
@@ -57,6 +60,8 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  /** 默认 = 当前首页页签；「全部搜」= all。 */
+  const [scope, setScope] = useState<SearchScope>(() => readHomeTab(storage));
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -81,7 +86,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
     }
   }, []);
 
-  // 打开：重置输入、聚焦、按缓存 / 10 秒 TTL 加载。
+  // 打开：重置输入与范围（默认当前页签）、聚焦、按缓存 / 10 秒 TTL 加载。
   useEffect(() => {
     if (!open) {
       setQuery('');
@@ -89,6 +94,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
       setActiveIndex(0);
       return;
     }
+    setScope(readHomeTab(typeof localStorage === 'undefined' ? null : localStorage));
     const timer = window.setTimeout(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
@@ -130,10 +136,17 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [open, onOpenChange]);
 
-  const groups = useMemo(() => (index ? searchIndex(index, deferred) : []), [index, deferred]);
+  const groups = useMemo(
+    () => (index ? searchIndex(index, deferred, { scope }) : []),
+    [index, deferred, scope],
+  );
   const flat = useMemo(() => groups.flatMap((group) => group.results), [groups]);
-  const recent = useMemo(() => (index ? recentCharacters(index, 8) : []), [index]);
+  const recent = useMemo(
+    () => (index ? recentCharacters(index, 8, scope) : []),
+    [index, scope],
+  );
   const indexById = useMemo(() => new Map(flat.map((result, i) => [result.id, i])), [flat]);
+  const tabScope = readHomeTab(storage);
 
   useEffect(() => {
     setActiveIndex((previous) => (previous < flat.length ? previous : 0));
@@ -200,7 +213,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
             ref={inputRef}
             className="qws-search__input"
             value={query}
-            placeholder="搜索角色、类别、容器、画布文字、图片、词条…"
+            placeholder="搜索收藏品、类别、容器、画布文字、图片、词条…"
             aria-label="搜索关键词"
             autoComplete="off"
             spellCheck={false}
@@ -210,11 +223,31 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
           <kbd className="qws-search__kbd">Esc</kbd>
         </div>
 
+        <div className="qws-search__scope" role="group" aria-label="搜索范围">
+          <button
+            type="button"
+            className={`qws-search__scope-btn${scope !== 'all' ? ' is-active' : ''}`}
+            aria-pressed={scope !== 'all'}
+            onClick={() => setScope(tabScope)}
+          >
+            当前页签（{tabScope === 'character' ? '角色' : '奇物'}）
+          </button>
+          <button
+            type="button"
+            className={`qws-search__scope-btn${scope === 'all' ? ' is-active' : ''}`}
+            aria-pressed={scope === 'all'}
+            onClick={() => setScope('all')}
+          >
+            全部搜
+          </button>
+          <span className="qws-search__scope-hint">词条始终全局搜索</span>
+        </div>
+
         <div className="qws-search__body" ref={listRef}>
           {status === 'loading' && (
             <div className="qws-search__state">
               <Loader2 size={14} className="qws-search__spin" aria-hidden="true" />
-              正在加载全部角色与词条…
+              正在加载全部收藏品与词条…
             </div>
           )}
 
@@ -238,7 +271,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
           {status === 'ready' && !hasQuery && (
             <>
               <div className="qws-search__hintline">
-                输入关键词搜索角色、类别、容器、画布文字、图片与词条；也可以从最近编辑的角色进入。
+                输入关键词搜索收藏品、类别、容器、画布文字、图片与词条；也可以从最近编辑的收藏品进入。
               </div>
               {recent.length > 0 && (
                 <section className="qws-search__group">
@@ -246,26 +279,29 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
                     最近编辑
                     <span className="qws-search__group-count">{recent.length}</span>
                   </div>
-                  {recent.map((entry) => (
-                    <button
-                      key={entry.meta.id}
-                      type="button"
-                      className="qws-search__row"
-                      onClick={() =>
-                        void jumpTo(buildSearchRoute(entry.meta.id, { kind: 'character' }))
-                      }
-                    >
-                      <span className="qws-search__row-head">
-                        <span className="qws-search__row-title">{entry.meta.name}</span>
-                      </span>
-                      <span className="qws-search__row-meta">
-                        <span className="qws-search__path">角色</span>
-                        <span className="qws-search__match">
-                          {entry.meta.source.trim() || '原创'}
+                  {recent.map((entry) => {
+                    const kindName = kindNameOf(index?.kinds ?? [], entry.meta.kindId);
+                    return (
+                      <button
+                        key={entry.meta.id}
+                        type="button"
+                        className="qws-search__row"
+                        onClick={() =>
+                          void jumpTo(buildSearchRoute(entry.meta.id, { kind: 'character' }))
+                        }
+                      >
+                        <span className="qws-search__row-head">
+                          <span className="qws-search__row-title">{entry.meta.name}</span>
                         </span>
-                      </span>
-                    </button>
-                  ))}
+                        <span className="qws-search__row-meta">
+                          <span className="qws-search__path">收藏品 · {kindName}</span>
+                          <span className="qws-search__match">
+                            {entry.meta.source.trim() || '原创'}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </section>
               )}
             </>
@@ -275,7 +311,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
             <div className="qws-search__state">
               <span>没有找到「{deferred.trim()}」相关内容</span>
               <span className="qws-search__hintline">
-                试试角色别名、容器备注、词条要点，或更短的关键词。
+                试试收藏品别名、容器备注、词条要点，或切到「全部搜」。
               </span>
             </div>
           )}

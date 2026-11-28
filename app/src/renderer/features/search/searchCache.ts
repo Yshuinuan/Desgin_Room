@@ -6,7 +6,7 @@
  * - 单个角色读坏不阻塞整体（记入 failures），词条库读坏降级为只搜角色（记入 warnings）。
  */
 
-import type { TermWithStats } from '../../../shared/types';
+import type { KindConfig, TermWithStats } from '../../../shared/types';
 import { getQws, unwrap } from '../../stores';
 import {
   createSearchIndex,
@@ -84,18 +84,29 @@ async function buildIndex(): Promise<SearchIndex> {
 
   const warnings: string[] = [];
   if (failures.length > 0) {
-    const names = failures.map((failure) => failure.name ?? failure.characterId ?? '未知角色');
-    warnings.push(`有 ${failures.length} 个角色读取失败，未纳入搜索：${names.join('、')}`);
+    const names = failures.map((failure) => failure.name ?? failure.characterId ?? '未知收藏品');
+    warnings.push(`有 ${failures.length} 个收藏品读取失败，未纳入搜索：${names.join('、')}`);
+  }
+
+  // 品类配置用于显示品类名 / 词条类型；缺失时用内置默认名兜底，不阻塞搜索。
+  let kinds: KindConfig[] = [];
+  const kindsApi = getQws().kinds;
+  if (kindsApi) {
+    try {
+      kinds = unwrap(await kindsApi.list());
+    } catch (error) {
+      warnings.push(`品类配置读取失败，结果按默认品类名显示：${messageOf(error)}`);
+    }
   }
 
   let terms: TermWithStats[] = [];
   try {
     terms = unwrap(await getQws().terms.list());
   } catch (error) {
-    warnings.push(`词条读取失败，本次只搜索角色与画布：${messageOf(error)}`);
+    warnings.push(`词条读取失败，本次只搜索收藏品与画布：${messageOf(error)}`);
   }
 
-  const index = createSearchIndex({ characters, terms, failures, warnings });
+  const index = createSearchIndex({ characters, terms, kinds, failures, warnings });
   cache = { at: Date.now(), index };
   return index;
 }

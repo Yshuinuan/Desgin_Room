@@ -82,7 +82,7 @@ export function CharacterSwitcher() {
     try {
       const saved = await characterActions.forceSave();
       if (!saved) {
-        toast('当前角色保存失败，已取消切换；请先在状态条重试保存。', 'error', 6000);
+        toast('当前收藏品保存失败，已取消切换；请先在状态条重试保存。', 'error', 6000);
         return;
       }
       // 预读目标角色：读盘错误时立刻停下，原角色与当前修改都不受影响（R7）。
@@ -98,7 +98,7 @@ export function CharacterSwitcher() {
         }`,
       );
     } catch (caught) {
-      toast(`切换角色失败：${errorMessage(caught)}；已留在当前角色`, 'error', 6000);
+      toast(`切换收藏品失败：${errorMessage(caught)}；已留在当前收藏品`, 'error', 6000);
     } finally {
       setSwitching(false);
     }
@@ -109,11 +109,11 @@ export function CharacterSwitcher() {
     (character) => keyword === '' || character.name.toLowerCase().includes(keyword),
   );
 
-  // R7 的「显示当前角色名」只在工作台内成立；首页 / 词条库显示入口文案。
+  // R7 的「显示当前收藏品名」只在工作台内成立；首页 / 词条库显示入口文案。
   const inWorkspace = location.pathname.endsWith('/workspace');
   const label = inWorkspace
-    ? currentName ?? (currentId !== null ? '角色读取失败' : '选择角色')
-    : '选择角色';
+    ? currentName ?? (currentId !== null ? '收藏品读取失败' : '选择收藏品')
+    : '选择收藏品';
 
   return (
     <div className="qws-switcher" ref={rootRef}>
@@ -122,7 +122,7 @@ export function CharacterSwitcher() {
         className="qws-switcher__trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={inWorkspace && currentName ? currentName : '切换角色'}
+        title={inWorkspace && currentName ? currentName : '切换收藏品'}
         disabled={switching}
         onClick={() => setOpen((value) => !value)}
       >
@@ -137,7 +137,7 @@ export function CharacterSwitcher() {
               ref={filterRef}
               value={filter}
               placeholder="按名字过滤…"
-              aria-label="按名字过滤角色"
+              aria-label="按名字过滤收藏品"
               onChange={(event) => setFilter(event.target.value)}
               onKeyDown={(event) => {
                 if (isImeEnter(event)) return;
@@ -149,12 +149,12 @@ export function CharacterSwitcher() {
             />
           </div>
 
-          <div className="qws-switcher__list" role="listbox" aria-label="全部角色">
-            {status === 'loading' && <div className="qws-switcher__hint">正在加载角色…</div>}
+          <div className="qws-switcher__list" role="listbox" aria-label="全部收藏品">
+            {status === 'loading' && <div className="qws-switcher__hint">正在加载收藏品…</div>}
 
             {status === 'error' && (
               <div className="qws-switcher__error">
-                <span>读取角色列表失败：{error}</span>
+                <span>读取收藏品列表失败：{error}</span>
                 <Button size="sm" variant="ghost" onClick={() => void loadCharacters()}>
                   重试
                 </Button>
@@ -163,7 +163,7 @@ export function CharacterSwitcher() {
 
             {status === 'ready' && visible.length === 0 && (
               <div className="qws-switcher__hint">
-                {characters.length === 0 ? '还没有角色，去首页新建一个' : '没有匹配的角色'}
+                {characters.length === 0 ? '还没有收藏品，去首页新建一个' : '没有匹配的收藏品'}
               </div>
             )}
 
@@ -191,7 +191,7 @@ export function CharacterSwitcher() {
           </div>
 
           {status === 'ready' && (
-            <div className="qws-switcher__foot">切换前自动保存当前角色；保存失败会留在原角色。</div>
+            <div className="qws-switcher__foot">切换前自动保存当前收藏品；保存失败会留在原收藏品。</div>
           )}
         </div>
       )}

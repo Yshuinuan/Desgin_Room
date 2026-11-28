@@ -7,7 +7,132 @@
  */
 
 import type { CharacterFolderFailure, CreateCharacterInput } from '../../../shared/ipc';
-import type { CanvasDoc, CharacterSummary, CharacterMeta } from '../../../shared/types';
+import type {
+  CanvasDoc,
+  CharacterMeta,
+  CharacterSummary,
+  KindConfig,
+} from '../../../shared/types';
+
+/* ------------------------------------------------------------------ */
+/* 首页页签（06 §6.1–§6.3）                                             */
+/* ------------------------------------------------------------------ */
+
+export type HomeTab = 'character' | 'other';
+
+export const HOME_TABS: ReadonlyArray<{ id: HomeTab; label: string }> = [
+  { id: 'character', label: '角色' },
+  { id: 'other', label: '奇物' },
+];
+
+export const HOME_TAB_STORAGE_KEY = 'qws.home.tab';
+export const LAST_OTHER_KIND_STORAGE_KEY = 'qws.home.lastOtherKind';
+
+/** localStorage 最小接口，便于单测传假实现（不依赖 jsdom）。 */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** 默认页签：记住上次，第一次装落「角色」（06 §13.1 第 4 条）。 */
+export function parseHomeTab(raw: string | null | undefined): HomeTab {
+  return raw === 'other' ? 'other' : 'character';
+}
+
+export function homeTabLabel(tab: HomeTab): string {
+  return tab === 'other' ? '奇物' : '角色';
+}
+
+export function readHomeTab(storage?: StorageLike | null): HomeTab {
+  try {
+    return parseHomeTab(storage?.getItem(HOME_TAB_STORAGE_KEY));
+  } catch {
+    return 'character';
+  }
+}
+
+export function writeHomeTab(tab: HomeTab, storage?: StorageLike | null): void {
+  try {
+    storage?.setItem(HOME_TAB_STORAGE_KEY, tab);
+  } catch {
+    /* localStorage 不可用（隐私模式 / 测试环境）时按默认页签继续。 */
+  }
+}
+
+export function readLastOtherKindId(storage?: StorageLike | null): string | null {
+  try {
+    const value = storage?.getItem(LAST_OTHER_KIND_STORAGE_KEY)?.trim();
+    return value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastOtherKindId(kindId: string, storage?: StorageLike | null): void {
+  try {
+    storage?.setItem(LAST_OTHER_KIND_STORAGE_KEY, kindId);
+  } catch {
+    /* 忽略：只是记住默认品类，丢了也不影响数据。 */
+  }
+}
+
+/** 收藏品 → 页签：只有 `character` 品类进「角色」，其余（内置奇物 + 自定义）进「奇物」。 */
+export function tabOfKindId(kindId: string | null | undefined): HomeTab {
+  return (kindId ?? 'character') === 'character' ? 'character' : 'other';
+}
+
+/** 按页签拆分收藏品摘要（不修改入参，保持原顺序）。 */
+export function splitByHomeTab(characters: readonly CharacterSummary[]): {
+  character: CharacterSummary[];
+  other: CharacterSummary[];
+} {
+  const result: { character: CharacterSummary[]; other: CharacterSummary[] } = {
+    character: [],
+    other: [],
+  };
+  for (const character of characters) result[tabOfKindId(character.kindId)].push(character);
+  return result;
+}
+
+/**
+ * 建立弹窗的默认品类（06 §6.3）：
+ * - 角色页签 → 角色品类；
+ * - 奇物页签 → 上次用过的奇物品类；没有/已删 → 场景；再没有 → 第一个非角色品类。
+ * 品类为空时回退 'character'，由弹窗显示品类接口错误。
+ */
+export function defaultCreateKindId(
+  tab: HomeTab,
+  kinds: readonly KindConfig[],
+  lastOtherKindId?: string | null,
+): string {
+  const character = kinds.find((kind) => kind.id === 'character');
+  if (tab === 'character') return character?.id ?? kinds[0]?.id ?? 'character';
+
+  const others = kinds.filter((kind) => kind.id !== 'character');
+  const last = lastOtherKindId ? others.find((kind) => kind.id === lastOtherKindId) : undefined;
+  return (
+    last?.id ??
+    others.find((kind) => kind.id === 'scene')?.id ??
+    others[0]?.id ??
+    character?.id ??
+    kinds[0]?.id ??
+    'scene'
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 卡片文案（06 §6.1：角色与奇物口径故意不同）                          */
+/* ------------------------------------------------------------------ */
+
+/** 奇物卡片的类别计数：`类别 N 个`。 */
+export function formatCategoryCount(categoryCount: number): string {
+  return `类别 ${categoryCount} 个`;
+}
+
+/** 页签统计文案：`共 N 个角色` / `共 N 件奇物`。 */
+export function formatTabCount(tab: HomeTab, count: number): string {
+  return tab === 'other' ? `共 ${count} 件奇物` : `共 ${count} 个角色`;
+}
 
 /* ------------------------------------------------------------------ */
 /* 排序 / 筛选                                                         */
@@ -250,10 +375,10 @@ export function formFromMeta(
 
 /** 名字必填（去首尾空格后非空），其余字段可选（R2）。 */
 export function validateCharacterForm(values: CharacterFormValues): CharacterFormErrors {
-  return values.name.trim() === '' ? { name: '角色名不能为空' } : {};
+  return values.name.trim() === '' ? { name: '名字不能为空' } : {};
 }
 
-/** 已有同名角色则返回提示（不阻止创建，R2）；excludeId 用于编辑时排除自己。 */
+/** 已有同名收藏品则返回提示（不阻止创建，R2）；excludeId 用于编辑时排除自己。 */
 export function duplicateNameHint(
   characters: readonly Pick<CharacterSummary, 'id' | 'name'>[],
   name: string,
@@ -264,7 +389,7 @@ export function duplicateNameHint(
   const exists = characters.some(
     (character) => character.id !== excludeId && character.name.trim() === trimmed,
   );
-  return exists ? '已有同名角色，仍可创建' : null;
+  return exists ? '已有同名收藏品，仍可创建' : null;
 }
 
 export function formToCreateInput(values: CharacterFormValues): CreateCharacterInput {
@@ -323,13 +448,13 @@ export function countDeletionImpact(doc: Pick<CanvasDoc, 'elements' | 'categorie
   };
 }
 
-/** 二次确认文案：数量 + 词条保留、图片随角色删除（AC4）。 */
+/** 二次确认文案：数量 + 词条保留、图片随收藏品删除（AC4）。 */
 export function deletionMessage(characterName: string, impact: DeletionImpact): string {
   return (
-    `将删除角色「${characterName}」：图片 ${impact.imageCount} 张、` +
+    `将删除收藏品「${characterName}」：图片 ${impact.imageCount} 张、` +
     `类别 ${impact.categoryCount} 个（含容器 ${impact.containerCount} 个）、` +
     `词条卡 ${impact.termCardCount} 张。` +
-    '图片文件会一起删除；词条本身保留，其它角色里的卡片不受影响。此操作不可撤销。'
+    '图片文件会一起删除；词条本身保留，其它收藏品里的卡片不受影响。此操作不可撤销。'
   );
 }
 

@@ -14,7 +14,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--qws-space-4);
-  margin-bottom: var(--qws-space-5);
+  margin-bottom: var(--qws-space-3);
 }
 
 .qws-rolewall__heading {
@@ -35,18 +35,50 @@
   font-size: var(--qws-font-12);
 }
 
-.qws-rolewall__quick.qws-home__form {
-  max-width: 560px;
-  margin-top: 0;
+/* ------------------------------- 收藏品页签 ------------------------------ */
+
+.qws-rolewall__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  margin-bottom: var(--qws-space-3);
+  border-bottom: 1px solid var(--qws-color-border);
 }
 
-.qws-rolewall__quick .qws-input {
-  flex: 1;
-  width: auto;
+.qws-rolewall__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  height: 34px;
+  padding: 0 var(--qws-space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-14);
 }
 
-.qws-rolewall__quick .qws-btn {
-  flex: none;
+.qws-rolewall__tab:hover {
+  color: var(--qws-color-text);
+}
+
+.qws-rolewall__tab.is-active {
+  border-bottom-color: var(--qws-color-accent);
+  color: var(--qws-color-text);
+  font-weight: 600;
+}
+
+.qws-rolewall__tab-count {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 var(--qws-space-1);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-3);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ------------------------------- 筛选行 --------------------------------- */
@@ -327,6 +359,11 @@
   font-size: var(--qws-font-11);
 }
 
+.qws-rolecard__unarchived.is-zero {
+  border-color: var(--qws-color-border);
+  color: var(--qws-color-text-3);
+}
+
 .qws-rolecard__body {
   display: flex;
   flex-direction: column;
@@ -343,12 +380,17 @@
   white-space: nowrap;
 }
 
-.qws-rolecard__source {
+.qws-rolecard__source,
+.qws-rolecard__meta {
   overflow: hidden;
   color: var(--qws-color-text-2);
   font-size: var(--qws-font-11);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.qws-rolecard.is-collectible .qws-rolecard__kind {
+  color: var(--qws-color-accent-strong);
 }
 
 .qws-rolecard__counts {
@@ -535,6 +577,102 @@
   border-top: 1px solid var(--qws-color-border);
   color: var(--qws-color-text-3);
   font-size: var(--qws-font-11);
+}
+
+/* --------------------------- 建立收藏品弹窗 ------------------------------ */
+
+.qws-create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-3);
+}
+
+.qws-create__kindtabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--qws-space-1);
+  padding-bottom: var(--qws-space-3);
+  border-bottom: 1px solid var(--qws-color-border);
+}
+
+.qws-kindtab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-1);
+  height: 28px;
+  padding: 0 var(--qws-space-3);
+  border: 1px solid var(--qws-color-border);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-12);
+  white-space: nowrap;
+}
+
+.qws-kindtab:hover:not(:disabled) {
+  border-color: var(--qws-color-accent);
+  color: var(--qws-color-text);
+}
+
+.qws-kindtab.is-active {
+  border-color: var(--qws-color-accent);
+  background: var(--qws-color-accent);
+  color: var(--qws-color-on-accent);
+}
+
+.qws-kindtab:disabled {
+  opacity: 0.5;
+}
+
+.qws-kindtab--add {
+  border-style: dashed;
+  color: var(--qws-color-accent-strong);
+}
+
+.qws-create__kindhint {
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-12);
+  line-height: var(--qws-line-normal);
+}
+
+.qws-create__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qws-space-2);
+  padding: var(--qws-space-2) var(--qws-space-3);
+  border: 1px solid var(--qws-color-danger);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-danger-ghost);
+  color: var(--qws-color-danger);
+  font-size: var(--qws-font-12);
+  word-break: break-word;
+}
+
+.qws-create__custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qws-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--qws-space-3);
+  border: 1px dashed var(--qws-color-border-strong);
+  border-radius: var(--qws-radius-sm);
+  background: var(--qws-color-surface-2);
+}
+
+.qws-create__custom legend {
+  padding: 0 var(--qws-space-1);
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+  letter-spacing: 0.04em;
+}
+
+.qws-create__custom-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
 }
 
 /* ---------------------------- 新建 / 编辑弹层 --------------------------- */

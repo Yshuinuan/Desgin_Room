@@ -70,6 +70,44 @@
   font-size: var(--qws-font-11);
 }
 
+.qws-search__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--qws-space-1);
+  flex: none;
+  padding: var(--qws-space-1) var(--qws-space-3);
+  border-bottom: 1px solid var(--qws-color-border);
+  background: var(--qws-color-surface-2);
+}
+
+.qws-search__scope-btn {
+  height: 24px;
+  padding: 0 var(--qws-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--qws-radius-sm);
+  background: transparent;
+  color: var(--qws-color-text-2);
+  font-size: var(--qws-font-11);
+}
+
+.qws-search__scope-btn:hover {
+  border-color: var(--qws-color-border-strong);
+  color: var(--qws-color-text);
+}
+
+.qws-search__scope-btn.is-active {
+  border-color: var(--qws-color-accent);
+  background: var(--qws-color-accent);
+  color: var(--qws-color-on-accent);
+}
+
+.qws-search__scope-hint {
+  margin-left: auto;
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+}
+
 .qws-search__body {
   flex: 1;
   min-height: 0;

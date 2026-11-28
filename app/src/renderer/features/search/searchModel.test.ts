@@ -6,12 +6,15 @@ import type {
   Category,
   CharacterMeta,
   Container,
+  KindConfig,
   Term,
 } from '../../../shared/types';
 import {
+  SEARCH_GROUP_LABELS,
   buildSearchRoute,
   clipText,
   createSearchIndex,
+  matchesSearchScope,
   normalizeQuery,
   recentCharacters,
   searchIndex,
@@ -19,6 +22,7 @@ import {
   type SearchGroup,
   type SearchIndexInput,
   type SearchResult,
+  type SearchScope,
 } from './searchModel';
 
 /* ------------------------------- 构造数据 ------------------------------- */
@@ -164,8 +168,16 @@ const mikoDoc: CanvasDoc = {
 const aliDoc: CanvasDoc = {
   characterId: 'ali',
   categories: [makeCategory({ id: 'a-c1', name: '现代私服', kind: 'outfit' })],
-  containers: [],
-  elements: [],
+  containers: [
+    makeContainer({
+      id: 'a-k1',
+      title: '正门',
+      categoryId: 'a-c1',
+      note: '石阶与门楣',
+      elementIds: ['a-t1'],
+    }),
+  ],
+  elements: [textElement('a-t1', '正门前的石阶')],
 };
 
 const terms: Term[] = [
@@ -178,6 +190,31 @@ const terms: Term[] = [
     points: ['裤脚通常到脚踝', '褶量决定走路的摆幅'],
   }),
   makeTerm({ id: 'sterm002', name: '襷', aliases: ['tasuki'], kind: 'garmentPart' }),
+  makeTerm({
+    id: 'sterm003',
+    name: '光斑',
+    kind: 'scene.lighting',
+    summary: '窗格投在地面的光',
+  }),
+];
+
+function makeKind(patch: Partial<KindConfig> & { id: string; name: string }): KindConfig {
+  const base: KindConfig = {
+    id: '',
+    name: '',
+    structure: 'loose',
+    builtIn: false,
+    categoryPresets: [{ id: 'main', name: '拆解', checklist: [] }],
+    termKinds: [{ id: 'scene.lighting', label: '光效' }],
+    aiPrompt: '',
+    promptVersion: 1,
+  };
+  return { ...base, ...patch };
+}
+
+const kinds: KindConfig[] = [
+  makeKind({ id: 'character', name: '角色', structure: 'strict', builtIn: true }),
+  makeKind({ id: 'scene', name: '场景', builtIn: true }),
 ];
 
 const input: SearchIndexInput = {
@@ -185,6 +222,7 @@ const input: SearchIndexInput = {
     {
       meta: makeMeta({
         id: 'miko',
+        kindId: 'character',
         name: '巫女',
         aliases: ['miko', '巫女小姐'],
         source: '雾岛物语',
@@ -196,6 +234,7 @@ const input: SearchIndexInput = {
     {
       meta: makeMeta({
         id: 'ali',
+        kindId: 'scene',
         name: '阿离',
         source: '原创角色',
         tags: ['现代'],
@@ -205,12 +244,20 @@ const input: SearchIndexInput = {
     },
   ],
   terms,
+  kinds,
 };
 
 const index = createSearchIndex(input);
 
-function groupsOf(query: string, limitPerGroup?: number): SearchGroup[] {
-  return searchIndex(index, query, limitPerGroup === undefined ? {} : { limitPerGroup });
+function groupsOf(
+  query: string,
+  limitPerGroup?: number,
+  scope?: SearchScope,
+): SearchGroup[] {
+  return searchIndex(index, query, {
+    ...(limitPerGroup === undefined ? {} : { limitPerGroup }),
+    ...(scope === undefined ? {} : { scope }),
+  });
 }
 
 function group(groups: SearchGroup[], kind: SearchGroup['kind']): SearchGroup | undefined {
@@ -238,7 +285,9 @@ describe('搜索分组与命中（R5、AC5）', () => {
     expect(characters?.total).toBe(1);
     expect(characters?.results[0].title).toBe('巫女');
     expect(characters?.results[0].matchedField).toBe('名字');
-    expect(characters?.results[0].pathText).toBe('角色');
+    expect(SEARCH_GROUP_LABELS.character).toBe('收藏品');
+    expect(characters?.results[0].pathText).toBe('收藏品 · 角色');
+    expect(characters?.results[0].kindName).toBe('角色');
     expect(characters?.results[0].route).toBe('/character/miko/workspace');
   });
 
@@ -252,7 +301,7 @@ describe('搜索分组与命中（R5、AC5）', () => {
     const groups = groupsOf('拔刀');
     const result = resultOf(groups, 'category');
     expect(result.title).toBe('拔刀');
-    expect(result.pathText).toBe('巫女 > 类别');
+    expect(result.pathText).toBe('巫女（角色） > 类别');
     expect(result.matchedField).toBe('名称');
     expect(result.badge).toBe('动作条目');
     expect(result.route).toBe('/character/miko/workspace?mode=partition&category=c2');
@@ -271,20 +320,20 @@ describe('搜索分组与命中（R5、AC5）', () => {
   it('容器：标题、备注命中，路径为 角色 > 类别 > 容器', () => {
     const byNote = resultOf(groupsOf('交界'), 'container');
     expect(byNote.title).toBe('上衣层');
-    expect(byNote.pathText).toBe('巫女 > 巫女服 > 上衣层');
+    expect(byNote.pathText).toBe('巫女（角色） > 巫女服 > 上衣层');
     expect(byNote.matchedField).toBe('备注');
     expect(byNote.detail?.match).toBe('交界');
     expect(byNote.route).toBe('/character/miko/workspace?mode=partition&container=k1');
 
     const byTitle = resultOf(groupsOf('腰部'), 'container');
-    expect(byTitle.pathText).toBe('巫女 > 未分类 > 腰部');
+    expect(byTitle.pathText).toBe('巫女（角色） > 未分类 > 腰部');
     expect(byTitle.route).toBe('/character/miko/workspace?mode=partition&container=k2');
   });
 
   it('画布文字：正文命中，路径取所属容器，跳转用 ?focus=', () => {
     const result = resultOf(groupsOf('收窄'), 'text');
     expect(result.title).toBe('袖口收窄，便于行动');
-    expect(result.pathText).toBe('巫女 > 巫女服 > 上衣层');
+    expect(result.pathText).toBe('巫女（角色） > 巫女服 > 上衣层');
     expect(result.matchedField).toBe('正文');
     expect(result.badge).toBeNull();
     expect(result.route).toBe('/character/miko/workspace?focus=txt1');
@@ -293,13 +342,13 @@ describe('搜索分组与命中（R5、AC5）', () => {
   it('图片：原文件名命中，未归档时标「未归档」并回退路径', () => {
     const archived = resultOf(groupsOf('设定图'), 'image');
     expect(archived.title).toBe('设定图.png');
-    expect(archived.pathText).toBe('巫女 > 巫女服 > 上衣层');
+    expect(archived.pathText).toBe('巫女（角色） > 巫女服 > 上衣层');
     expect(archived.matchedField).toBe('原文件名');
     expect(archived.route).toBe('/character/miko/workspace?focus=img1');
 
     const unarchived = resultOf(groupsOf('参考截图'), 'image');
     expect(unarchived.badge).toBe('未归档');
-    expect(unarchived.pathText).toBe('巫女 > 未归档');
+    expect(unarchived.pathText).toBe('巫女（角色） > 未归档');
     expect(unarchived.route).toBe('/character/miko/workspace?focus=img2');
   });
 
@@ -307,7 +356,7 @@ describe('搜索分组与命中（R5、AC5）', () => {
     const result = resultOf(groupsOf('未归档'), 'text');
     expect(result.title).toBe('参考第二张：未归档的说明');
     expect(result.badge).toBe('未归档');
-    expect(result.pathText).toBe('巫女 > 未归档');
+    expect(result.pathText).toBe('巫女（角色） > 未归档');
   });
 
   it('词条：名称 / 别名 / 一句话 / 要点都能命中，显示类型与 /terms 路由', () => {
@@ -464,5 +513,56 @@ describe('索引与最近编辑', () => {
     expect(searchIndex(bigIndex, '角色99').length).toBeGreaterThan(0);
     expect(searchIndex(bigIndex, '标签A').length).toBeGreaterThan(0);
     expect(recentCharacters(bigIndex, 3)).toHaveLength(3);
+  });
+});
+
+/* --------------------------- 页签范围与品类标注 --------------------------- */
+
+describe('搜索范围（06 §6.4、AC6）', () => {
+  it('收藏品结果都带品类：角色 / 场景', () => {
+    const miko = resultOf(groupsOf('巫女'), 'character');
+    expect(miko.kindId).toBe('character');
+    expect(miko.kindName).toBe('角色');
+
+    const scene = resultOf(groupsOf('正门'), 'container');
+    expect(scene.kindId).toBe('scene');
+    expect(scene.kindName).toBe('场景');
+    expect(scene.pathText).toBe('阿离（场景） > 现代私服 > 正门');
+  });
+
+  it('限定当前页签：角色范围不混入奇物，奇物范围不混入角色', () => {
+    expect(groupsOf('正门', undefined, 'character')).toEqual([]);
+    expect(groupsOf('正门', undefined, 'other').map((item) => item.kind)).toEqual([
+      'container',
+      'text',
+    ]);
+    expect(groupsOf('巫女', undefined, 'other')).toEqual([]);
+    expect(groupsOf('巫女', undefined, 'character').map((item) => item.kind)).toEqual([
+      'character',
+      'category',
+    ]);
+  });
+
+  it('「全部搜」混排两类收藏品；词条始终不受范围影响', () => {
+    expect(groupsOf('正门', undefined, 'all').length).toBeGreaterThan(0);
+    expect(resultOf(groupsOf('光斑', undefined, 'character'), 'term').title).toBe('光斑');
+    expect(resultOf(groupsOf('光斑', undefined, 'other'), 'term').pathText).toBe('词条 · 光效');
+  });
+
+  it('matchesSearchScope 缺省 kindId 按角色处理', () => {
+    expect(matchesSearchScope('all', undefined)).toBe(true);
+    expect(matchesSearchScope('character', undefined)).toBe(true);
+    expect(matchesSearchScope('other', undefined)).toBe(false);
+    expect(matchesSearchScope('other', 'scene')).toBe(true);
+    expect(matchesSearchScope('character', 'kind-custom')).toBe(false);
+  });
+
+  it('空查询的最近编辑也按范围过滤', () => {
+    expect(recentCharacters(index, 8, 'character').map((entry) => entry.meta.id)).toEqual(['miko']);
+    expect(recentCharacters(index, 8, 'other').map((entry) => entry.meta.id)).toEqual(['ali']);
+    expect(recentCharacters(index, 8, 'all').map((entry) => entry.meta.id)).toEqual([
+      'miko',
+      'ali',
+    ]);
   });
 });

@@ -7,8 +7,16 @@
  * - 跳转 URL 契约固定：`?focus=` / `?mode=partition&category=` / `?mode=partition&container=` / `/terms?term=`。
  */
 
-import { CATEGORY_KIND_LABELS, TERM_KIND_LABELS } from '../../../shared/constants';
-import type { CanvasDoc, Category, CharacterMeta, Container, Term } from '../../../shared/types';
+import { CATEGORY_KIND_LABELS } from '../../../shared/constants';
+import { kindNameOf, termKindLabel } from '../../../shared/kinds';
+import type {
+  CanvasDoc,
+  Category,
+  CharacterMeta,
+  Container,
+  KindConfig,
+  Term,
+} from '../../../shared/types';
 
 /* ------------------------------------------------------------------ */
 /* 类型                                                                */
@@ -16,7 +24,7 @@ import type { CanvasDoc, Category, CharacterMeta, Container, Term } from '../../
 
 export type SearchGroupKind = 'character' | 'category' | 'container' | 'text' | 'image' | 'term';
 
-/** 分组顺序固定为：角色 / 类别 / 容器 / 画布文字 / 图片 / 词条。 */
+/** 分组顺序固定为：收藏品 / 类别 / 容器 / 画布文字 / 图片 / 词条。 */
 export const SEARCH_GROUP_ORDER: readonly SearchGroupKind[] = [
   'character',
   'category',
@@ -27,7 +35,7 @@ export const SEARCH_GROUP_ORDER: readonly SearchGroupKind[] = [
 ];
 
 export const SEARCH_GROUP_LABELS: Record<SearchGroupKind, string> = {
-  character: '角色',
+  character: '收藏品',
   category: '类别',
   container: '容器',
   text: '画布文字',
@@ -35,7 +43,28 @@ export const SEARCH_GROUP_LABELS: Record<SearchGroupKind, string> = {
   term: '词条',
 };
 
-/** 角色文档读取失败的记录（搜索会跳过该角色并给出提示）。 */
+/**
+ * 搜索范围（06 §6.4）：默认当前页签（角色 / 奇物），「全部搜」为 all。
+ * 词条不受范围影响，始终全局搜索。
+ */
+export type SearchScope = 'all' | 'character' | 'other';
+
+export const SEARCH_SCOPE_LABELS: Record<SearchScope, string> = {
+  all: '全部搜',
+  character: '角色',
+  other: '奇物',
+};
+
+/** 收藏品是否在当前范围内；kindId 缺省按角色处理（旧数据兼容）。 */
+export function matchesSearchScope(
+  scope: SearchScope,
+  kindId: string | null | undefined,
+): boolean {
+  if (scope === 'all') return true;
+  return ((kindId ?? 'character') === 'character' ? 'character' : 'other') === scope;
+}
+
+/** 收藏品文档读取失败的记录（搜索会跳过该收藏品并给出提示）。 */
 export interface SearchCharacterFailure {
   characterId?: string;
   name?: string;
@@ -50,8 +79,9 @@ export interface SearchCharacterEntry {
 export interface SearchIndexInput {
   characters: readonly SearchCharacterEntry[];
   terms: readonly Term[];
+  kinds?: readonly KindConfig[];
   failures?: readonly SearchCharacterFailure[];
-  /** 非角色数据的降级提示（例如词条库读取失败）。 */
+  /** 非收藏品数据的降级提示（例如词条库读取失败）。 */
   warnings?: readonly string[];
 }
 
@@ -66,7 +96,7 @@ export interface SearchResult {
   id: string;
   group: SearchGroupKind;
   title: string;
-  /** 挂载路径 / 来源：`角色 > 类别 > 容器`，词条为 `词条 · 类型`。 */
+  /** 挂载路径 / 来源：`收藏品名（品类） > 类别 > 容器`，词条为 `词条 · 类型`。 */
   pathText: string;
   /** 命中的字段名：名字 / 别名 / 出处 / 标签 / 名称 / 备注 / 正文 / 原文件名 / 一句话 / 要点。 */
   matchedField: string;
@@ -76,6 +106,9 @@ export interface SearchResult {
   badge: string | null;
   route: string;
   characterId: string | null;
+  /** 收藏品所属品类（词条结果为 null）；每行必须能看出品类（06 §6.4）。 */
+  kindId: string | null;
+  kindName: string | null;
 }
 
 export interface SearchGroup {
@@ -94,6 +127,7 @@ interface IndexedCharacter extends SearchCharacterEntry {
 export interface SearchIndex {
   readonly characters: readonly IndexedCharacter[];
   readonly terms: readonly Term[];
+  readonly kinds: readonly KindConfig[];
   readonly failures: readonly SearchCharacterFailure[];
   readonly warnings: readonly string[];
 }
@@ -121,6 +155,7 @@ export function createSearchIndex(input: SearchIndexInput): SearchIndex {
   return {
     characters,
     terms: input.terms.slice(),
+    kinds: (input.kinds ?? []).slice(),
     failures: (input.failures ?? []).slice(),
     warnings: (input.warnings ?? []).slice(),
   };
@@ -256,13 +291,15 @@ function primaryContainer(containers: readonly Container[]): Container | null {
 
 function elementPathText(
   characterName: string,
+  kindName: string,
   containers: readonly Container[],
   categoryById: ReadonlyMap<string, Category>,
 ): string {
+  const prefix = `${characterName}（${kindName}）`;
   const primary = primaryContainer(containers);
-  if (!primary) return `${characterName} > 未归档`;
+  if (!primary) return `${prefix} > 未归档`;
   const category = primary.categoryId ? categoryById.get(primary.categoryId) : undefined;
-  return `${characterName} > ${category?.name ?? '未分类'} > ${primary.title}`;
+  return `${prefix} > ${category?.name ?? '未分类'} > ${primary.title}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -272,6 +309,8 @@ function elementPathText(
 export interface SearchOptions {
   /** 每组最多返回多少条；默认 20。总数仍返回真实命中数。 */
   limitPerGroup?: number;
+  /** 收藏品范围：默认全部（all）；词条不受影响。 */
+  scope?: SearchScope;
 }
 
 interface ScoredResult {
@@ -310,6 +349,7 @@ export function searchIndex(
   const normalized = normalizeQuery(query);
   if (!normalized) return [];
   const limit = Math.max(1, options.limitPerGroup ?? 20);
+  const scope = options.scope ?? 'all';
 
   const buckets = new Map<SearchGroupKind, ScoredResult[]>();
   const push = (group: SearchGroupKind, scored: ScoredResult): void => {
@@ -320,8 +360,12 @@ export function searchIndex(
 
   for (const character of index.characters) {
     const { meta, doc, categoryById, containersByElement } = character;
+    // 06 §6.4：默认只搜当前页签的收藏品；词条在下面单独且不受范围影响。
+    if (!matchesSearchScope(scope, meta.kindId)) continue;
+    const kindName = kindNameOf(index.kinds, meta.kindId);
+    const pathPrefix = `${meta.name}（${kindName}）`;
 
-    /* 角色：名字、别名、出处、标签 */
+    /* 收藏品：名字、别名、出处、标签 */
     const characterFields: SearchField[] = [{ label: '名字', text: meta.name }];
     for (const alias of meta.aliases) characterFields.push({ label: '别名', text: alias });
     if (meta.source) characterFields.push({ label: '出处', text: meta.source });
@@ -334,12 +378,14 @@ export function searchIndex(
           id: `character:${meta.id}`,
           group: 'character',
           title: meta.name,
-          pathText: '角色',
+          pathText: `收藏品 · ${kindName}`,
           matchedField: characterHit.field,
           detail: detailFor(characterHit, normalized, meta.name),
           badge: null,
           route: buildSearchRoute(meta.id, { kind: 'character' }),
           characterId: meta.id,
+          kindId: meta.kindId ?? 'character',
+          kindName,
         },
       });
     }
@@ -356,7 +402,7 @@ export function searchIndex(
           id: `category:${meta.id}:${category.id}`,
           group: 'category',
           title: category.name,
-          pathText: `${meta.name} > 类别`,
+          pathText: `${pathPrefix} > 类别`,
           matchedField: hit.field,
           detail: detailFor(hit, normalized, category.name),
           badge: category.disabled
@@ -364,6 +410,8 @@ export function searchIndex(
             : CATEGORY_KIND_LABELS[category.kind],
           route: buildSearchRoute(meta.id, { kind: 'category', categoryId: category.id }),
           characterId: meta.id,
+          kindId: meta.kindId ?? 'character',
+          kindName,
         },
       });
     }
@@ -381,12 +429,14 @@ export function searchIndex(
           id: `container:${meta.id}:${container.id}`,
           group: 'container',
           title: container.title,
-          pathText: `${meta.name} > ${category?.name ?? '未分类'} > ${container.title}`,
+          pathText: `${pathPrefix} > ${category?.name ?? '未分类'} > ${container.title}`,
           matchedField: hit.field,
           detail: detailFor(hit, normalized, container.title),
           badge: null,
           route: buildSearchRoute(meta.id, { kind: 'container', containerId: container.id }),
           characterId: meta.id,
+          kindId: meta.kindId ?? 'character',
+          kindName,
         },
       });
     }
@@ -409,18 +459,20 @@ export function searchIndex(
           id: `${isText ? 'text' : 'image'}:${meta.id}:${element.id}`,
           group: isText ? 'text' : 'image',
           title,
-          pathText: elementPathText(meta.name, containers, categoryById),
+          pathText: elementPathText(meta.name, kindName, containers, categoryById),
           matchedField: hit.field,
           detail: detailFor(hit, normalized, title),
           badge: containers.length === 0 ? '未归档' : null,
           route: buildSearchRoute(meta.id, { kind: 'element', elementId: element.id }),
           characterId: meta.id,
+          kindId: meta.kindId ?? 'character',
+          kindName,
         },
       });
     }
   }
 
-  /* 词条：名称、别名、一句话、要点 */
+  /* 词条：名称、别名、一句话、要点（跨品类共用，始终全局搜索） */
   for (const term of index.terms) {
     const fields: SearchField[] = [{ label: '名称', text: term.name }];
     for (const alias of term.aliases) fields.push({ label: '别名', text: alias });
@@ -434,12 +486,14 @@ export function searchIndex(
         id: `term:${term.id}`,
         group: 'term',
         title: term.name,
-        pathText: `词条 · ${TERM_KIND_LABELS[term.kind]}`,
+        pathText: `词条 · ${termKindLabel(term.kind, index.kinds)}`,
         matchedField: hit.field,
         detail: detailFor(hit, normalized, term.name),
         badge: null,
         route: buildSearchRoute(null, { kind: 'term', termId: term.id }),
         characterId: null,
+        kindId: null,
+        kindName: null,
       },
     });
   }
@@ -449,9 +503,14 @@ export function searchIndex(
   );
 }
 
-/** 空查询时的「最近编辑」列表（最多 n 个），与首页默认排序同口径。 */
-export function recentCharacters(index: SearchIndex, limit = 8): SearchCharacterEntry[] {
+/** 空查询时的「最近编辑」列表（最多 n 个），按搜索范围过滤。 */
+export function recentCharacters(
+  index: SearchIndex,
+  limit = 8,
+  scope: SearchScope = 'all',
+): SearchCharacterEntry[] {
   return index.characters
+    .filter((character) => matchesSearchScope(scope, character.meta.kindId))
     .slice()
     .sort(
       (a, b) =>

@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react';
 import { AI_DEFAULTS } from '../../../shared/ai';
 import { getQws, toast } from '../../stores';
 import { Button, Checkbox, Field, Input } from '../../ui';
+import { KindsSection } from './KindsSection';
 import {
   aiFormFromSettings,
   formAfterSave,
@@ -27,10 +28,10 @@ function formatClock(date: Date): string {
 }
 
 /**
- * 设置页（P4b R1–R4）：目前只放「AI 识图」一组。
- * - 进入时 `settings.get()`，key 只显示 hasKey，不回显明文；
- * - 保存走 `settings.save(SettingsUpdate)`，成功后用返回的 AppSettings 回填并清空 key 输入；
- * - 失败保留表单并显示可读错误；保存只由按钮触发，不绑定 Enter（避免 IME 组合期误提交）。
+ * 设置页（P4b R1–R4、P4c R4）：
+ * - 「AI 识图」：进入时 `settings.get()`，key 只显示 hasKey，不回显明文；保存走 `settings.save`；
+ * - 「品类」：内置/自定义品类的显示名、预设清单、词条类型、AI 提示词与版本管理；
+ * - 保存失败都保留表单并显示可读错误；保存只由按钮触发，不绑定 Enter（避免 IME 组合期误提交）。
  */
 export function SettingsPage() {
   const [status, setStatus] = useState<PageStatus>('loading');
@@ -128,7 +129,7 @@ export function SettingsPage() {
       <header className="qws-settings__header">
         <h1 className="qws-settings__title">设置</h1>
         <p className="qws-settings__hint">
-          全局设置保存在数据目录的「设置.json」。修改后点「保存设置」生效。
+          全局设置与品类配置保存在数据目录。修改后点各区的保存按钮生效。
         </p>
       </header>
 
@@ -265,6 +266,8 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <KindsSection />
     </div>
   );
 }

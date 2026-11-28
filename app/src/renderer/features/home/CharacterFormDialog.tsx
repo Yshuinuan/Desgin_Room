@@ -16,7 +16,7 @@ export interface CharacterFormDialogProps {
   submitting?: boolean;
   /** 主进程返回的错误（例如数据目录不可写）。 */
   error?: string | null;
-  /** 现有角色，用于重名提示（不阻止，R2）。 */
+  /** 现有收藏品，用于重名提示（不阻止，R2）。 */
   existing: readonly Pick<CharacterSummary, 'id' | 'name'>[];
   /** 编辑时排除自己。 */
   excludeId?: string;
@@ -25,8 +25,8 @@ export interface CharacterFormDialogProps {
 }
 
 /**
- * 新建 / 编辑角色弹层（R2、R3）：名字必填（去首尾空格）、重名只提示不阻止。
- * 新建成功后由 HomePage 直接进入该角色工作台；编辑保存后只刷新卡片。
+ * 编辑收藏品信息弹层（R3）：名字必填（去首尾空格）、重名只提示不阻止。
+ * 新建走 `CreateCollectibleDialog`（带品类页签）；这里主要用于编辑（品类已锁定，不在此修改）。
  */
 export function CharacterFormDialog({
   open,
@@ -80,7 +80,7 @@ export function CharacterFormDialog({
       onOpenChange={(next) => {
         if (!submitting) onOpenChange(next);
       }}
-      title={mode === 'create' ? '新建角色' : '编辑角色信息'}
+      title={mode === 'create' ? '建立收藏品' : '编辑收藏品信息'}
       width={560}
       footer={
         <>
@@ -88,7 +88,7 @@ export function CharacterFormDialog({
             取消
           </Button>
           <Button type="submit" form={formId} variant="primary" disabled={submitting}>
-            {submitting ? '保存中…' : mode === 'create' ? '创建并进入工作台' : '保存'}
+            {submitting ? '保存中…' : mode === 'create' ? '创建并进入画布' : '保存'}
           </Button>
         </>
       }
