@@ -3,13 +3,17 @@
  * 引用位置路径、空词条判断。所有函数无副作用，便于在 node 环境的 vitest 中覆盖。
  */
 
-import { TERM_KIND_LABELS, TERM_KIND_ORDER } from '../../../shared/constants';
+import {
+  LEGACY_TERM_KIND_IDS,
+  TERM_KIND_LABELS,
+} from '../../../shared/constants';
 import {
   normalizeTermName,
   termIsEmpty,
   type CharacterDocRef,
 } from '../../../shared/domain';
 import type {
+  KindConfig,
   Term,
   TermKind,
   TermReferenceImage,
@@ -19,7 +23,12 @@ import type {
 import type { TermInput } from '../../../shared/ipc';
 
 export type TermSortMode = 'recent' | 'references' | 'name';
-export type TermKindFilter = 'all' | TermKind;
+
+/** 词条类型筛选：全部 / 某个品类组 / 某个具体类型。 */
+export type TermKindFilter =
+  | { scope: 'all' }
+  | { scope: 'group'; groupId: string }
+  | { scope: 'kind'; kindId: string };
 
 export interface TermFilterState {
   /** 已防抖的搜索词；空串表示不过滤。 */
@@ -27,6 +36,263 @@ export interface TermFilterState {
   kind: TermKindFilter;
   emptyOnly: boolean;
   sort: TermSortMode;
+}
+
+/* ------------------------------------------------------------------ */
+/* 词条类型目录（P0c 品类配置按品类分组）                              */
+/* ------------------------------------------------------------------ */
+
+export const UNKNOWN_TERM_KIND_GROUP_ID = '__unknown__';
+
+/** 一个词条类型在目录里的展示信息。 */
+export interface TermKindGroupOption {
+  id: string;
+  label: string;
+  groupId: string;
+  groupName: string;
+  groupOrder: number;
+  order: number;
+  /** false = 已从品类配置删除 / 未知类型。 */
+  known: boolean;
+  /** 旧六值（无论是否出现在 character.termKinds 里都归角色组）。 */
+  legacy: boolean;
+}
+
+export interface TermKindGroup {
+  id: string;
+  name: string;
+  order: number;
+  /** 「未知」合成组（不来自品类配置）。 */
+  unknown: boolean;
+  options: TermKindGroupOption[];
+}
+
+export interface TermKindCatalog {
+  /** 来自 P0c `品类.json` 的原始配置（未知组合成时为空数组）。 */
+  kinds: KindConfig[];
+  groups: TermKindGroup[];
+  options: TermKindGroupOption[];
+  byId: Map<string, TermKindGroupOption>;
+}
+
+const LEGACY_TERM_KIND_ID_SET = new Set<string>(LEGACY_TERM_KIND_IDS);
+
+function legacyOption(id: string): { id: string; label: string; legacy: boolean } {
+  return {
+    id,
+    label: TERM_KIND_LABELS[id] ?? '其他',
+    legacy: true,
+  };
+}
+
+/**
+ * 从 P0c 品类配置构造展示目录（R1）：
+ * - 组顺序按 `品类.json.kinds`；组内按 `termKinds`；
+ * - 旧六值强制归 `character`，配置缺项用 P0c 常量补回；
+ * - 不在任何组里的 kind（已删除类型 / 未知）归末尾「未知」组；
+ * - 两个「其他」等靠 id + 组区分，不合并。
+ */
+export function buildTermKindCatalog(
+  kinds: readonly KindConfig[],
+  extraKindIds: readonly string[] = [],
+): TermKindCatalog {
+  const rawGroups: Array<{
+    id: string;
+    name: string;
+    unknown: boolean;
+    options: Array<{ id: string; label: string; legacy: boolean }>;
+  }> = [];
+
+  for (const kind of kinds) {
+    const options = kind.termKinds.map((option) => ({
+      id: option.id,
+      label: option.label,
+      legacy: LEGACY_TERM_KIND_ID_SET.has(option.id),
+    }));
+    if (kind.id === 'character') {
+      const present = new Set(options.map((option) => option.id));
+      for (const legacyId of LEGACY_TERM_KIND_IDS) {
+        if (!present.has(legacyId)) options.push(legacyOption(legacyId));
+      }
+    }
+    rawGroups.push({
+      id: kind.id,
+      name: kind.name,
+      unknown: false,
+      options,
+    });
+  }
+
+  if (!rawGroups.some((group) => group.id === 'character')) {
+    rawGroups.unshift({
+      id: 'character',
+      name: '角色',
+      unknown: false,
+      options: LEGACY_TERM_KIND_IDS.map((id) => legacyOption(id)),
+    });
+  }
+
+  const knownIds = new Set<string>();
+  for (const group of rawGroups) {
+    for (const option of group.options) knownIds.add(option.id);
+  }
+  const unknownIds = Array.from(new Set(extraKindIds))
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0 && !knownIds.has(id));
+  if (unknownIds.length > 0) {
+    rawGroups.push({
+      id: UNKNOWN_TERM_KIND_GROUP_ID,
+      name: '未知',
+      unknown: true,
+      options: unknownIds.map((id) => ({
+        id,
+        label: `已删除类型：${id}`,
+        legacy: false,
+      })),
+    });
+  }
+
+  const groups: TermKindGroup[] = rawGroups.map((group, groupOrder) => ({
+    id: group.id,
+    name: group.name,
+    order: groupOrder,
+    unknown: group.unknown,
+    options: group.options.map((option, order) => ({
+      ...option,
+      groupId: group.id,
+      groupName: group.name,
+      groupOrder,
+      order,
+      known: !group.unknown,
+    })),
+  }));
+
+  const byId = new Map<string, TermKindGroupOption>();
+  for (const group of groups) {
+    for (const option of group.options) {
+      if (!byId.has(option.id)) byId.set(option.id, option);
+    }
+  }
+
+  return {
+    kinds: [...kinds],
+    groups,
+    options: groups.flatMap((group) => group.options),
+    byId,
+  };
+}
+
+/** 任意 id → 展示信息；未知 / 已删除类型返回「未知」组占位，不抛错。 */
+export function resolveTermKind(
+  catalog: TermKindCatalog,
+  kindId: string | null | undefined,
+): TermKindGroupOption {
+  if (kindId) {
+    const found = catalog.byId.get(kindId);
+    if (found) return found;
+  }
+  return {
+    id: kindId ?? '',
+    label: kindId ? `已删除类型：${kindId}` : '其他',
+    groupId: UNKNOWN_TERM_KIND_GROUP_ID,
+    groupName: '未知',
+    groupOrder: Number.MAX_SAFE_INTEGER,
+    order: 0,
+    known: false,
+    legacy: false,
+  };
+}
+
+/**
+ * 类型显示名：优先品类配置，旧六值兜底 `TERM_KIND_LABELS`，未知显示
+ * `已删除类型：<id>`。保留 catalog 可选，供没有品类数据的旧测试 / 兜底使用。
+ */
+export function termKindLabel(kindId: string, catalog?: TermKindCatalog): string {
+  if (catalog) return resolveTermKind(catalog, kindId).label;
+  if (!kindId) return '其他';
+  return TERM_KIND_LABELS[kindId] ?? `已删除类型：${kindId}`;
+}
+
+/** 保存前的类型合法性预检（P0c 主进程仍会复核）。 */
+export function validateTermKindSelection(
+  kindId: string,
+  catalog: TermKindCatalog,
+): { ok: true; kindId: string } | { ok: false; message: string } {
+  const trimmed = kindId.trim();
+  if (trimmed.length === 0) {
+    return { ok: false, message: '请选择词条类型' };
+  }
+  const option = catalog.byId.get(trimmed);
+  if (!option || !option.known) {
+    return {
+      ok: false,
+      message: `词条类型「已删除类型：${trimmed}」已不存在，请重新选择`,
+    };
+  }
+  return { ok: true, kindId: trimmed };
+}
+
+/**
+ * 选择器的默认 kind（P6c 可传入收藏品 kindId 或具体 termKind id）：
+ * - 具体 termKind id → 原样；
+ * - 收藏品 kindId（如 scene）→ 该组「其他」（scene.other）；组内无 other 用第一项；
+ * - 未知 / 无参 → 角色组 other（兼容旧行为）。
+ */
+export function defaultTermKindId(
+  catalog: TermKindCatalog,
+  defaultKindId?: string | null,
+): string {
+  const fallback = catalog.byId.has('other') ? 'other' : legacyOtherId(catalog);
+  const value = defaultKindId?.trim();
+  if (!value) return fallback;
+
+  const direct = catalog.byId.get(value);
+  if (direct) return direct.id;
+
+  const group = catalog.groups.find((item) => item.id === value);
+  if (!group || group.options.length === 0) return fallback;
+  const groupOther = group.options.find(
+    (option) =>
+      option.id.endsWith('.other') || option.id === 'other' || option.label === '其他',
+  );
+  return groupOther?.id ?? group.options[0].id;
+}
+
+function legacyOtherId(catalog: TermKindCatalog): string {
+  const character = catalog.groups.find((group) => group.id === 'character');
+  return character?.options[0]?.id ?? 'other';
+}
+
+/* ------------------------------------------------------------------ */
+/* 类型筛选（分组 / 具体类型）                                          */
+/* ------------------------------------------------------------------ */
+
+export function termKindFilterToValue(filter: TermKindFilter): string {
+  if (filter.scope === 'group') return `group:${encodeURIComponent(filter.groupId)}`;
+  if (filter.scope === 'kind') return `kind:${encodeURIComponent(filter.kindId)}`;
+  return 'all';
+}
+
+export function termKindFilterFromValue(value: string): TermKindFilter {
+  if (value.startsWith('group:')) {
+    const groupId = decodeURIComponent(value.slice('group:'.length));
+    if (groupId) return { scope: 'group', groupId };
+  }
+  if (value.startsWith('kind:')) {
+    const kindId = decodeURIComponent(value.slice('kind:'.length));
+    if (kindId) return { scope: 'kind', kindId };
+  }
+  return { scope: 'all' };
+}
+
+function matchesKindFilter(
+  kindId: string,
+  filter: TermKindFilter,
+  catalog: TermKindCatalog,
+): boolean {
+  if (filter.scope === 'all') return true;
+  if (filter.scope === 'kind') return kindId === filter.kindId;
+  return resolveTermKind(catalog, kindId).groupId === filter.groupId;
 }
 
 export interface TermDraft {
@@ -38,20 +304,11 @@ export interface TermDraft {
   images: TermReferenceImage[];
 }
 
-export const TERM_KIND_FILTERS: ReadonlyArray<{ value: TermKindFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  ...TERM_KIND_ORDER.map((kind) => ({ value: kind, label: TERM_KIND_LABELS[kind] })),
-];
-
 export const TERM_SORT_OPTIONS: ReadonlyArray<{ value: TermSortMode; label: string }> = [
   { value: 'recent', label: '最近编辑' },
   { value: 'references', label: '引用次数从高到低' },
   { value: 'name', label: '名称' },
 ];
-
-export function termKindLabel(kind: TermKind): string {
-  return TERM_KIND_LABELS[kind];
-}
 
 /* ------------------------------------------------------------------ */
 /* 名称：与 P0 同口径，仅做前端预检（最终以主进程复核为准）             */
@@ -262,9 +519,10 @@ export function sortTerms<T extends TermWithStats>(
 export function filterAndSortTerms<T extends TermWithStats>(
   terms: readonly T[],
   filters: TermFilterState,
+  catalog: TermKindCatalog,
 ): T[] {
   const filtered = terms.filter((term) => {
-    if (filters.kind !== 'all' && term.kind !== filters.kind) return false;
+    if (!matchesKindFilter(term.kind, filters.kind, catalog)) return false;
     if (filters.emptyOnly && !isEmptyTerm(term)) return false;
     return termMatchesQuery(term, filters.query);
   });
@@ -275,7 +533,7 @@ export function filterAndSortTerms<T extends TermWithStats>(
 export function hasActiveFilters(filters: TermFilterState): boolean {
   return (
     filters.query.trim().length > 0 ||
-    filters.kind !== 'all' ||
+    filters.kind.scope !== 'all' ||
     filters.emptyOnly ||
     filters.sort !== 'recent'
   );

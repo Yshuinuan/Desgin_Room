@@ -19,10 +19,6 @@ import { AlertTriangle, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import type { TermReferencesResult } from '../../../shared/ipc';
 import type { TermWithStats } from '../../../shared/types';
 import {
-  TERM_KIND_ORDER,
-  TERM_KIND_LABELS,
-} from '../../../shared/constants';
-import {
   confirm,
   termActions,
   toast,
@@ -31,6 +27,7 @@ import {
 import { Button, Field, Input, Select, Tag, Textarea } from '../../ui';
 import { TermImages } from './TermImages';
 import { TermReferenceList } from './TermReferenceList';
+import { useTermKindCatalog } from './useTermKindCatalog';
 import { useWindowFocus } from './useTermHooks';
 import {
   createDraftHasContent,
@@ -38,9 +35,10 @@ import {
   draftToInput,
   emptyDraft,
   isEmptyTerm,
-  termKindLabel,
+  resolveTermKind,
   termToDraft,
   termToDraftSignature,
+  validateTermKindSelection,
   validateTermName,
   type TermDraft,
 } from './termLogic';
@@ -88,6 +86,9 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
   const terms = useTerms();
   const termsRef = useRef(terms);
   termsRef.current = terms;
+  const kindData = useTermKindCatalog();
+  const catalogRef = useRef(kindData.catalog);
+  catalogRef.current = kindData.catalog;
 
   const [draft, setDraft] = useState<TermDraft>(() => (term ? termToDraft(term) : emptyDraft()));
   const draftRef = useRef(draft);
@@ -152,6 +153,15 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
           outcome = { ok: false, error: validation.message };
           return;
         }
+        const kindValidation = validateTermKindSelection(
+          currentDraft.kind,
+          catalogRef.current,
+        );
+        if (!kindValidation.ok) {
+          applySaveFailure(kindValidation.message);
+          outcome = { ok: false, error: kindValidation.message };
+          return;
+        }
         setStatus('saving');
         setSaveError(null);
         try {
@@ -183,6 +193,15 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
       if (!validation.ok) {
         applySaveFailure(validation.message);
         outcome = { ok: false, error: validation.message };
+        return;
+      }
+      const kindValidation = validateTermKindSelection(
+        currentDraft.kind,
+        catalogRef.current,
+      );
+      if (!kindValidation.ok) {
+        applySaveFailure(kindValidation.message);
+        outcome = { ok: false, error: kindValidation.message };
         return;
       }
 
@@ -329,6 +348,9 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
       Boolean(term) ||
       createAttempted ||
       draft.name.trim().length > 0);
+  const kindValidation = validateTermKindSelection(draft.kind, kindData.catalog);
+  const kindOption = resolveTermKind(kindData.catalog, draft.kind);
+  const kindMissing = draft.kind.length > 0 && !kindData.catalog.byId.has(draft.kind);
   const draftEmpty = isEmptyTerm({
     summary: draft.summary,
     points: draft.pointsText.split(/\r?\n/),
@@ -400,7 +422,15 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
           <div className="qws-term-editor__eyebrow">{term ? '编辑词条' : '新建词条'}</div>
           <h2 className="qws-term-editor__title">{term ? term.name : draft.name.trim() || '新词条'}</h2>
           <div className="qws-term-editor__subline">
-            {term ? <Tag>{termKindLabel(draft.kind)}</Tag> : <Tag>类型默认「其他」</Tag>}
+            {term ? (
+              <Tag title={`${kindOption.groupName} · ${kindOption.label}`}>
+                {kindOption.label}
+              </Tag>
+            ) : (
+              <Tag title={`${kindOption.groupName} · ${kindOption.label}`}>
+                类型「{kindOption.label}」
+              </Tag>
+            )}
             <span className={`qws-term-editor__save-state is-${status}`}>{saveStatusText}</span>
             {term && (
               <span className="qws-term-editor__timestamps">
@@ -467,18 +497,31 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
             />
           </Field>
 
-          <Field label="类型" htmlFor="term-kind" hint="六选一">
+          <Field
+            label="类型"
+            htmlFor="term-kind"
+            hint="按品类分组；一条词条只属于一组"
+            error={!kindValidation.ok ? kindValidation.message : undefined}
+          >
             <Select
               id="term-kind"
               value={draft.kind}
+              aria-invalid={!kindValidation.ok || undefined}
               onChange={(event) =>
                 changeDraft({ kind: event.target.value as TermDraft['kind'] })
               }
             >
-              {TERM_KIND_ORDER.map((kind) => (
-                <option key={kind} value={kind}>
-                  {TERM_KIND_LABELS[kind]}
-                </option>
+              {kindMissing && (
+                <option value={draft.kind}>{`已删除类型：${draft.kind}`}</option>
+              )}
+              {kindData.catalog.groups.map((group) => (
+                <optgroup key={group.id} label={group.name}>
+                  {group.options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </Select>
           </Field>

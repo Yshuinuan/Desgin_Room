@@ -13,8 +13,9 @@ import { termActions, useTerms, useTermStatus, useTermStore } from '../../stores
 import { Button, IconButton, Tag } from '../../ui';
 import { TermImages } from './TermImages';
 import { TermReferenceList } from './TermReferenceList';
+import { useTermKindCatalog } from './useTermKindCatalog';
 import { useWindowFocus } from './useTermHooks';
-import { buildTermLibraryPath, termKindLabel } from './termLogic';
+import { buildTermLibraryPath, resolveTermKind } from './termLogic';
 import './terms.css';
 
 export interface TermDetailPanelProps {
@@ -41,6 +42,7 @@ export function TermDetailPanel({ termId, onClose }: TermDetailPanelProps) {
   const terms = useTerms();
   const termStatus = useTermStatus();
   const termStoreError = useTermStore((state) => state.error);
+  const kindData = useTermKindCatalog();
   const term = termId ? terms.find((item) => item.id === termId) : undefined;
   const [references, setReferences] = useState<ReferenceView>(IDLE_REFERENCES);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -129,6 +131,7 @@ export function TermDetailPanel({ termId, onClose }: TermDetailPanelProps) {
   }
 
   const referenceCount = references.data?.count ?? term.referenceCount;
+  const kindOption = resolveTermKind(kindData.catalog, term.kind);
 
   return (
     <div className="qws-term-panel">
@@ -136,7 +139,7 @@ export function TermDetailPanel({ termId, onClose }: TermDetailPanelProps) {
 
       <div className="qws-term-panel__title-row">
         <h2 className="qws-term-panel__name">{term.name}</h2>
-        <Tag>{termKindLabel(term.kind)}</Tag>
+        <Tag title={`${kindOption.groupName} · ${kindOption.label}`}>{kindOption.label}</Tag>
       </div>
 
       {term.aliases.length > 0 && (

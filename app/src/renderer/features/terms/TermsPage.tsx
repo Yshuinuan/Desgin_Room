@@ -21,14 +21,18 @@ import {
 import { Button, Checkbox, EmptyState, IconButton, Input, Select, Tag } from '../../ui';
 import { TermEditor, type TermEditorFlushResult, type TermEditorHandle } from './TermEditor';
 import { useDebouncedValue, useWindowFocus } from './useTermHooks';
+import { useTermKindCatalog } from './useTermKindCatalog';
 import { useTermReferenceScan } from './useTermReferenceScan';
 import {
-  TERM_KIND_FILTERS,
   TERM_SORT_OPTIONS,
+  buildTermKindCatalog,
   countEmptyTerms,
   filterAndSortTerms,
   isEmptyTerm,
+  termKindFilterFromValue,
+  termKindFilterToValue,
   termKindLabel,
+  resolveTermKind,
   type TermFilterState,
   type TermKindFilter,
   type TermSortMode,
@@ -45,6 +49,7 @@ export function TermsPage() {
   const terms = useTerms();
   const status = useTermStatus();
   const scan = useTermReferenceScan();
+  const kindData = useTermKindCatalog();
   const [searchParams, setSearchParams] = useSearchParams();
   const editorRef = useRef<TermEditorHandle>(null);
 
@@ -52,9 +57,15 @@ export function TermsPage() {
   const [creating, setCreating] = useState(false);
   const [queryInput, setQueryInput] = useState('');
   const debouncedQuery = useDebouncedValue(queryInput, SEARCH_DEBOUNCE_MS);
-  const [kindFilter, setKindFilter] = useState<TermKindFilter>('all');
+  const [kindFilter, setKindFilter] = useState<TermKindFilter>({ scope: 'all' });
   const [emptyOnly, setEmptyOnly] = useState(false);
   const [sort, setSort] = useState<TermSortMode>('recent');
+
+  // 词条里出现的已删除 / 未知 kind 也要进「未知」组，筛选下拉才能选到。
+  const catalog = useMemo(
+    () => buildTermKindCatalog(kindData.kinds, terms.map((term) => term.kind)),
+    [kindData.kinds, terms],
+  );
 
   const selectedTerm = selectedId ? terms.find((term) => term.id === selectedId) ?? null : null;
   const urlTermId = searchParams.get('term');
@@ -78,9 +89,25 @@ export function TermsPage() {
     () => ({ query: debouncedQuery, kind: kindFilter, emptyOnly, sort }),
     [debouncedQuery, kindFilter, emptyOnly, sort],
   );
-  const visibleTerms = useMemo(() => filterAndSortTerms(terms, filters), [terms, filters]);
+  const visibleTerms = useMemo(
+    () => filterAndSortTerms(terms, filters, catalog),
+    [terms, filters, catalog],
+  );
   const emptyCount = useMemo(() => countEmptyTerms(terms), [terms]);
-  const hasNarrowingFilter = Boolean(queryInput.trim()) || kindFilter !== 'all' || emptyOnly;
+  const hasNarrowingFilter =
+    Boolean(queryInput.trim()) || kindFilter.scope !== 'all' || emptyOnly;
+
+  // 品类配置刷新后，若当前筛选组 / 类型已不存在，回到「全部类型」而不是显示空下拉。
+  useEffect(() => {
+    if (
+      kindFilter.scope === 'group' &&
+      !catalog.groups.some((group) => group.id === kindFilter.groupId)
+    ) {
+      setKindFilter({ scope: 'all' });
+    } else if (kindFilter.scope === 'kind' && !catalog.byId.has(kindFilter.kindId)) {
+      setKindFilter({ scope: 'all' });
+    }
+  }, [catalog, kindFilter]);
 
   const selectTermById = useCallback(
     async (termId: string | null, options: { syncUrl?: boolean } = {}): Promise<boolean> => {
@@ -177,7 +204,7 @@ export function TermsPage() {
 
   const clearFilters = (): void => {
     setQueryInput('');
-    setKindFilter('all');
+    setKindFilter({ scope: 'all' });
     setEmptyOnly(false);
     setSort('recent');
   };
@@ -194,7 +221,7 @@ export function TermsPage() {
         <div>
           <h1 className="qws-terms__title">词条库</h1>
           <p className="qws-terms__description">
-            跨角色复用的概念资产。名称全局唯一；画布上的词条卡只存 id，改名后自动跟随。
+            跨收藏品复用的概念资产。名称全局唯一；画布上的词条卡只存 id，改名后自动跟随。
           </p>
         </div>
         <div className="qws-terms__stats" aria-live="polite">
@@ -224,17 +251,35 @@ export function TermsPage() {
         </div>
 
         <div className="qws-terms__filters" role="group" aria-label="按类型筛选">
-          {TERM_KIND_FILTERS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`qws-terms__chip${kindFilter === option.value ? ' is-active' : ''}`}
-              aria-pressed={kindFilter === option.value}
-              onClick={() => setKindFilter(option.value)}
+          <label className="qws-terms__kind-filter">
+            <span>类型</span>
+            <Select
+              value={termKindFilterToValue(kindFilter)}
+              aria-label="按类型筛选"
+              onChange={(event) =>
+                setKindFilter(termKindFilterFromValue(event.target.value))
+              }
             >
-              {option.label}
-            </button>
-          ))}
+              <option value="all">全部类型</option>
+              {catalog.groups.map((group) => (
+                <optgroup key={group.id} label={group.name}>
+                  <option
+                    value={termKindFilterToValue({ scope: 'group', groupId: group.id })}
+                  >
+                    {group.name}（全部）
+                  </option>
+                  {group.options.map((option) => (
+                    <option
+                      key={option.id}
+                      value={termKindFilterToValue({ scope: 'kind', kindId: option.id })}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+          </label>
           <div className="qws-terms__filter-spacer" />
           <Checkbox
             checked={emptyOnly}
@@ -257,6 +302,19 @@ export function TermsPage() {
           </label>
         </div>
       </div>
+
+      {kindData.status === 'error' && (
+        <div className="qws-terms__warning" role="status">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>
+            品类配置读取失败：{kindData.error ?? '未知错误'}；词条类型暂显示
+            {kindData.fallback ? '内置兜底' : '上次数据'}。
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => void kindData.refresh()}>
+            重试
+          </Button>
+        </div>
+      )}
 
       {emptyOnly && (
         <div className="qws-terms__empty-note">
@@ -311,7 +369,7 @@ export function TermsPage() {
             ) : terms.length === 0 ? (
               <EmptyState
                 title="还没有词条"
-                description="建一个，词条可以跨角色复用。"
+                description="建一个，词条可以跨收藏品复用。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => void openCreate()}>
                     新建词条
@@ -346,7 +404,15 @@ export function TermsPage() {
                       >
                         <span className="qws-term-card__top">
                           <span className="qws-term-card__name">{term.name}</span>
-                          <span className="qws-term-card__kind">{termKindLabel(term.kind)}</span>
+                          <span
+                            className="qws-term-card__kind"
+                            title={`${resolveTermKind(catalog, term.kind).groupName} · ${termKindLabel(
+                              term.kind,
+                              catalog,
+                            )}`}
+                          >
+                            {termKindLabel(term.kind, catalog)}
+                          </span>
                         </span>
                         <span className="qws-term-card__summary">
                           {term.summary.trim() || '还没有一句话'}

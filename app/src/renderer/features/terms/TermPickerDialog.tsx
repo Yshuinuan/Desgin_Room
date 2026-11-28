@@ -1,7 +1,8 @@
 /**
  * 画布插入词条弹层（R11，签名由任务书固定）：
- * 搜索已有词条并回调 `onPick(termId)`；也可直接输入名称新建（类型默认「其他」），
- * 重名时提示并可直接选中已有词条。键盘 ↑↓ + Enter 选择，Esc 关闭（Modal 负责）。
+ * 搜索已有词条并回调 `onPick(termId)`；也可直接输入名称新建（类型默认角色组 other，
+ * 可由调用方传 `defaultKindId` 指定品类组），重名时提示并可直接选中已有词条。
+ * 键盘 ↑↓ + Enter 选择，Esc 关闭（Modal 负责）。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,17 +12,27 @@ import type { TermWithStats } from '../../../shared/types';
 import { termActions, toast, useTerms, useTermStatus, useTermStore } from '../../stores';
 import { Button, Input, Modal, Tag, isImeEnter } from '../../ui';
 import {
+  defaultTermKindId,
   filterAndSortTerms,
   nextKeyboardIndex,
+  resolveTermKind,
   termKindLabel,
+  validateTermKindSelection,
   validateTermName,
 } from './termLogic';
+import { useTermKindCatalog } from './useTermKindCatalog';
 import './terms.css';
 
 export interface TermPickerDialogProps {
   open: boolean;
   onOpenChange(open: boolean): void;
   onPick(termId: string): void;
+  /**
+   * P3c/P6c：新建词条时的默认类型（可选，不传保持旧行为 = 角色组 other）。
+   * 可传收藏品 `meta.kindId`（如 `scene`，解析成该组 other），也可传具体
+   * `termKinds[].id`；未知值回落 `other`。
+   */
+  defaultKindId?: string;
 }
 
 function duplicateTermId(errorDetail: unknown): string | null {
@@ -32,12 +43,19 @@ function duplicateTermId(errorDetail: unknown): string | null {
   return null;
 }
 
-export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialogProps) {
+export function TermPickerDialog({
+  open,
+  onOpenChange,
+  onPick,
+  defaultKindId,
+}: TermPickerDialogProps) {
   const terms = useTerms();
   const status = useTermStatus();
+  const kindData = useTermKindCatalog();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [newName, setNewName] = useState('');
+  const [newKindId, setNewKindId] = useState('other');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<TermWithStats | null>(null);
@@ -45,12 +63,18 @@ export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialo
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const results = useMemo(
-    () => filterAndSortTerms(terms, { query, kind: 'all', emptyOnly: false, sort: 'recent' }),
-    [terms, query],
+    () =>
+      filterAndSortTerms(
+        terms,
+        { query, kind: { scope: 'all' }, emptyOnly: false, sort: 'recent' },
+        kindData.catalog,
+      ),
+    [terms, query, kindData.catalog],
   );
 
   const trimmedNewName = newName.trim();
   const liveValidation = trimmedNewName ? validateTermName(trimmedNewName, terms) : null;
+  const newKindOption = resolveTermKind(kindData.catalog, newKindId);
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +91,12 @@ export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialo
     const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  // 品类配置加载 / 改名 / 调用方换收藏品品类后，更新新建默认类型。
+  useEffect(() => {
+    if (!open) return;
+    setNewKindId(defaultTermKindId(kindData.catalog, defaultKindId));
+  }, [open, kindData.catalog, defaultKindId]);
 
   useEffect(() => {
     if (activeIndex >= results.length) setActiveIndex(results.length > 0 ? 0 : -1);
@@ -99,12 +129,20 @@ export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialo
       }
       return;
     }
+    const kindValidation = validateTermKindSelection(newKindId, kindData.catalog);
+    if (!kindValidation.ok) {
+      setCreateError(kindValidation.message);
+      return;
+    }
 
     setCreating(true);
     setCreateError(null);
     setDuplicate(null);
     try {
-      const result = await termActions.create({ name: trimmedNewName, kind: 'other' });
+      const result = await termActions.create({
+        name: trimmedNewName,
+        kind: kindValidation.kindId,
+      });
       if (result.ok) {
         toast(`已创建词条「${result.data.term.name}」，其余字段可在词条库补充。`, 'success', 4000);
         pick(result.data.term.id);
@@ -192,7 +230,14 @@ export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialo
                 <span className="qws-term-picker__row-main">
                   <span className="qws-term-picker__row-title">
                     <span className="qws-term-picker__row-name">{term.name}</span>
-                    <Tag>{termKindLabel(term.kind)}</Tag>
+                    <Tag
+                      title={`${resolveTermKind(kindData.catalog, term.kind).groupName} · ${termKindLabel(
+                        term.kind,
+                        kindData.catalog,
+                      )}`}
+                    >
+                      {termKindLabel(term.kind, kindData.catalog)}
+                    </Tag>
                   </span>
                   {term.summary.trim() && (
                     <span className="qws-term-picker__row-summary">{term.summary}</span>
@@ -249,7 +294,7 @@ export function TermPickerDialog({ open, onOpenChange, onPick }: TermPickerDialo
             <div className="qws-term-picker__hint qws-term-picker__hint--error">{createError}</div>
           ) : (
             <div className="qws-term-picker__hint">
-              只填名称即可；类型默认「其他」，其余字段去词条库补。
+              只填名称即可；类型默认「{newKindOption.groupName} · {newKindOption.label}」，其余字段去词条库补。
             </div>
           )}
         </div>

@@ -117,6 +117,22 @@
   white-space: nowrap;
 }
 
+.qws-terms__kind-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+  color: var(--qws-color-text-3);
+  font-size: var(--qws-font-11);
+  white-space: nowrap;
+}
+
+.qws-terms__kind-filter .qws-select {
+  height: 26px;
+  width: auto;
+  min-width: 140px;
+  max-width: 280px;
+}
+
 .qws-terms__sort .qws-select {
   height: 26px;
   width: auto;
@@ -291,8 +307,12 @@
 
 .qws-term-card__kind {
   flex: none;
+  max-width: 55%;
+  overflow: hidden;
   color: var(--qws-color-text-3);
   font-size: var(--qws-font-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .qws-term-card__summary {
