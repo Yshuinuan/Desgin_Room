@@ -58,8 +58,9 @@ function makeContainer(
   title: string,
   elementIds: string[],
   note = '',
+  parentId?: string | null,
 ): Container {
-  return {
+  const container: Container = {
     id,
     title,
     categoryId,
@@ -69,6 +70,9 @@ function makeContainer(
     shape: { kind: 'rect', x: 0, y: 0, width: 100, height: 100 },
     elementIds,
   };
+  // 旧 fixture 不写 parentId，验证「缺省 = 顶层」不改变旧输出。
+  if (parentId !== undefined) container.parentId = parentId;
+  return container;
 }
 
 function makeImage(
@@ -274,7 +278,7 @@ export function makeEmptyDoc(): CanvasDoc {
   return { characterId: 'char-p5', categories: [], containers: [], elements: [] };
 }
 
-/** 500 元素 / 100 容器性能用例。 */
+/** 500 元素 / 100 容器性能用例（全部旧式顶层容器，验证旧性能不退化）。 */
 export function makeLargeDoc(): CanvasDoc {
   const categories: Category[] = [];
   const containers: Container[] = [];
@@ -315,4 +319,116 @@ export function makeLargeDoc(): CanvasDoc {
   }
 
   return { characterId: 'char-p5', categories, containers, elements };
+}
+
+/**
+ * 两级容器 fixture（07 §5、P5c R2/R3）：
+ * - 1.1 上衣：父备注 + 2 张直属图（其中 shared 与子双挂）+ 文字/箭头/词条；子 1.1.1 领口、1.1.2 袖口（空）。
+ * - 1.2 分组：父无直属内容，只有子 1.2.1。
+ * - 1.3 腰部：无子，保持旧节输出。
+ * - 停用类别里也有父子；未归类/孤儿父各带一个子（都计入未归类提示，不进报告）。
+ */
+export function makeNestedDoc(): CanvasDoc {
+  return {
+    characterId: 'char-p5',
+    categories: [
+      makeCategory('cat-top', 1, {
+        name: '上衣',
+        checklist: [
+          { id: 'cat-top-1', name: '分层', checked: true, note: '', order: 1 },
+          { id: 'cat-top-2', name: '接缝', checked: false, note: '', order: 2 },
+        ],
+      }),
+      makeCategory('cat-disabled-nested', 2, {
+        name: '停用类别',
+        disabled: true,
+        checklist: [{ id: 'cat-dn-1', name: '分层', checked: false, note: '', order: 1 }],
+      }),
+    ],
+    containers: [
+      makeContainer(
+        'parent-top',
+        'cat-top',
+        1,
+        '上衣',
+        ['p-img', 'p-text', 'shared-img', 'p-arrow', 'p-card'],
+        '父备注第一行\n第二行',
+        null,
+      ),
+      makeContainer(
+        'child-1',
+        'cat-top',
+        1,
+        '领口',
+        ['c1-img', 'c1-text', 'shared-img', 'c1-arrow', 'c1-card'],
+        '领口备注',
+        'parent-top',
+      ),
+      makeContainer('child-2', 'cat-top', 2, '袖口', [], '', 'parent-top'),
+      makeContainer('group-top', 'cat-top', 2, '分组', [], '只有子小节', null),
+      makeContainer('group-child', 'cat-top', 1, '分组子项', ['g-img'], '', 'group-top'),
+      makeContainer('sibling-top', 'cat-top', 3, '腰部', ['s-img'], '', null),
+      makeContainer('disabled-parent', 'cat-disabled-nested', 1, '停用父', ['d-img'], '', null),
+      makeContainer('disabled-child', 'cat-disabled-nested', 1, '停用子', [], '', 'disabled-parent'),
+      makeContainer('uncat-parent', null, 1, '未归类父', [], '', null),
+      makeContainer('uncat-child', null, 1, '未归类子', ['u-nested-img'], '', 'uncat-parent'),
+      makeContainer('orphan-parent', 'cat-ghost', 1, '孤儿父', [], '', null),
+      makeContainer('orphan-child', 'cat-ghost', 1, '孤儿子', ['o-nested-img'], '', 'orphan-parent'),
+    ],
+    elements: [
+      makeImage('p-img', 0, 100, 'parent-aaa.png', '父图.png'),
+      makeText('p-text', 0, 200, '父文字'),
+      makeImage('shared-img', 0, 300, 'shared-bbb.png', '共享图.png'),
+      makeArrow('p-arrow', 10, 110, '父箭头', 'p-img', 'p-text'),
+      makeTermCard('p-card', 0, 400, 'term-ku'),
+      makeImage('c1-img', 0, 100, 'child-ccc.png', '领口图.png'),
+      makeText('c1-text', 0, 200, '子文字'),
+      makeArrow('c1-arrow', 10, 110, '子箭头', 'c1-img', 'c1-text'),
+      makeTermCard('c1-card', 0, 300, 'term-tasuki'),
+      makeImage('g-img', 0, 100, 'group-ddd.png', '分组图.png'),
+      makeImage('s-img', 0, 100, 'sibling-eee.png', '腰部图.png'),
+      makeImage('d-img', 0, 0, 'disabled-fff.png', '停用图.png'),
+      makeImage('u-nested-img', 0, 0, 'uncat-ggg.png', '未归类图.png'),
+      makeImage('o-nested-img', 0, 0, 'orphan-hhh.png', '孤儿图.png'),
+    ],
+  };
+}
+
+/** 场景收藏品（06 §6.6 品类抬头；预设类别 `sceneMain` → 「场景拆解」）。 */
+export function makeSceneMeta(overrides: Partial<CharacterMeta> = {}): CharacterMeta {
+  return makeMeta({
+    id: 'scene-p5',
+    kindId: 'scene',
+    name: '古社',
+    source: '雾岛物语',
+    tags: ['神社'],
+    summary: '林间的古社',
+    ...overrides,
+  });
+}
+
+export function makeSceneDoc(): CanvasDoc {
+  return {
+    characterId: 'scene-p5',
+    categories: [
+      makeCategory('scene-cat', 1, {
+        kind: 'outfit',
+        kindId: 'sceneMain',
+        name: '正殿',
+        checklist: [
+          { id: 'scene-cat-1', name: '构图与镜头', checked: true, note: '', order: 1 },
+          { id: 'scene-cat-2', name: '前中后景层次', checked: false, note: '', order: 2 },
+        ],
+      }),
+    ],
+    containers: [
+      makeContainer('scene-parent', 'scene-cat', 1, '建筑', ['scene-img', 'scene-text'], '父建筑备注', null),
+      makeContainer('scene-child', 'scene-cat', 1, '正门', ['scene-child-img'], '门备注', 'scene-parent'),
+    ],
+    elements: [
+      makeImage('scene-img', 0, 100, 'scene-aaa.png', '全景.png'),
+      makeText('scene-text', 0, 200, '前中后景：前庭 / 正殿 / 山'),
+      makeImage('scene-child-img', 0, 100, 'door-bbb.png', '正门.png'),
+    ],
+  };
 }

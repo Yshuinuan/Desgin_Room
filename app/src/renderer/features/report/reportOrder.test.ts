@@ -14,7 +14,7 @@ import {
 } from '../../stores';
 import { commitChapterReorder, commitSectionReorder } from './reportActions';
 import { applyOrdersById, moveId, planCategoryOrder, planContainerOrder } from './reportOrder';
-import { makeDoc, makeMeta } from './reportTestFixtures';
+import { makeDoc, makeMeta, makeNestedDoc } from './reportTestFixtures';
 
 function sortedCategoryIds(doc: CanvasDoc): string[] {
   return sortCategories(doc.categories).map((category) => category.id);
@@ -23,6 +23,14 @@ function sortedCategoryIds(doc: CanvasDoc): string[] {
 function sortedContainerIds(doc: CanvasDoc, categoryId: string): string[] {
   return sortContainers(
     doc.containers.filter((container) => container.categoryId === categoryId),
+  ).map((container) => container.id);
+}
+
+function sortedTopLevelIds(doc: CanvasDoc, categoryId: string): string[] {
+  return sortContainers(
+    doc.containers.filter(
+      (container) => container.categoryId === categoryId && (container.parentId ?? null) === null,
+    ),
   ).map((container) => container.id);
 }
 
@@ -123,6 +131,19 @@ describe('planContainerOrder', () => {
     expect(items[0].order).toBe(1);
     expect(items[1].order).toBe(2);
   });
+
+  it('只重排顶层容器：子容器不参与，也不修改子容器 order', () => {
+    const doc = makeNestedDoc();
+    expect(
+      planContainerOrder(doc.containers, 'cat-top', 'sibling-top', 'parent-top', 'before'),
+    ).toEqual(['sibling-top', 'parent-top', 'group-top']);
+    expect(
+      planContainerOrder(doc.containers, 'cat-top', 'child-1', 'parent-top', 'before'),
+    ).toBeNull();
+    expect(
+      planContainerOrder(doc.containers, 'cat-top', 'sibling-top', 'child-1', 'before'),
+    ).toBeNull();
+  });
 });
 
 describe('报告页排序写回 store（AC1 / AC9）', () => {
@@ -164,6 +185,34 @@ describe('报告页排序写回 store（AC1 / AC9）', () => {
     expect(sortedContainerIds(useCharacterStore.getState().doc!, 'cat-a')).toEqual([
       'con-a1',
       'con-a2',
+    ]);
+  });
+
+  it('嵌套场景拖顶层节：只改顶层 order，子容器 order 原样、撤销可还原', () => {
+    seedStore(makeNestedDoc());
+    const childOrderBefore = useCharacterStore
+      .getState()
+      .doc!.containers.filter((container) => container.parentId === 'parent-top')
+      .map((container) => [container.id, container.order]);
+
+    expect(commitSectionReorder('cat-top', 'sibling-top', 'parent-top', 'before')).toBe(true);
+    const after = useCharacterStore.getState().doc!;
+    expect(sortedTopLevelIds(after, 'cat-top')).toEqual([
+      'sibling-top',
+      'parent-top',
+      'group-top',
+    ]);
+    expect(
+      after.containers
+        .filter((container) => container.parentId === 'parent-top')
+        .map((container) => [container.id, container.order]),
+    ).toEqual(childOrderBefore);
+
+    characterActions.undo();
+    expect(sortedTopLevelIds(useCharacterStore.getState().doc!, 'cat-top')).toEqual([
+      'parent-top',
+      'group-top',
+      'sibling-top',
     ]);
   });
 

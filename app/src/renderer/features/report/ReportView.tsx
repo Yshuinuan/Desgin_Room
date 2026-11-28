@@ -29,8 +29,17 @@ import {
   exportReport,
 } from './reportActions';
 import { formatReportDateTime } from './reportMarkdown';
-import type { ReportChapter, ReportImage, ReportModel, ReportSection } from './reportModel';
+import type {
+  ReportChapter,
+  ReportImage,
+  ReportModel,
+  ReportSection,
+  ReportSectionContent,
+  ReportSubsection,
+} from './reportModel';
 import {
+  EMPTY_SECTION_HINT,
+  EMPTY_SUBSECTION_HINT,
   NO_CHAPTER_HINT,
   UNARCHIVED_TITLE,
   chapterChecklistText,
@@ -293,11 +302,16 @@ export function ReportView({
   };
 
   const headerInfo: Array<{ label: string; value: string }> = [];
+  headerInfo.push({ label: '品类', value: report.header.kindName });
   if (report.header.source) headerInfo.push({ label: '出处', value: report.header.source });
   if (report.header.tags.length > 0) {
     headerInfo.push({ label: '标签', value: report.header.tags.join(' / ') });
   }
   if (report.header.summary) headerInfo.push({ label: '一句话', value: report.header.summary });
+  const statsText =
+    report.header.kindId === 'character'
+      ? `服装 ${report.header.outfitCount} 套 · 动作 ${report.header.actionCount} 个 / 图片 ${report.header.imageCount} 张`
+      : `类别 ${report.header.categoryCount} 个 / 图片 ${report.header.imageCount} 张`;
   const unassignedText = unassignedContainerText(report.unassignedContainerCount);
   const saveLabel = saveStateLabel(saveState);
 
@@ -333,9 +347,9 @@ export function ReportView({
         </div>
 
         <div className="qws-report__bar-group qws-report__bar-group--right">
-          <span className="qws-report__drag-hint" title="拖动章标题调整章序，拖动节标题调整同章内的节序；按 Esc 取消">
+          <span className="qws-report__drag-hint" title="拖动章标题调整章序，拖动顶层节标题调整本章内节序；子小节只读，排序去划分结构树；按 Esc 取消">
             <GripVertical size={12} aria-hidden="true" />
-            拖动章 / 节标题调整顺序
+            拖动章 / 顶层节调整顺序
           </span>
           <Button
             variant="secondary"
@@ -372,10 +386,7 @@ export function ReportView({
                 ))}
               </ul>
             )}
-            <p className="qws-report__stats">
-              服装 {report.header.outfitCount} 套 · 动作 {report.header.actionCount} 个 / 图片{' '}
-              {report.header.imageCount} 张
-            </p>
+            <p className="qws-report__stats">{statsText}</p>
           </header>
 
           {termError && (
@@ -487,59 +498,26 @@ export function ReportView({
                           />
                         </header>
 
-                        {section.note && (
-                          <blockquote className="qws-report__note">{section.note}</blockquote>
-                        )}
+                        <ReportSectionBody
+                          section={section}
+                          characterId={characterId}
+                          failedImages={failedImages}
+                          onImageError={markImageFailed}
+                          emptyText={section.isEmpty ? EMPTY_SECTION_HINT : null}
+                        />
 
-                        {section.images.length > 0 && (
-                          <div className="qws-report__images">
-                            {section.images.map((image) => (
-                              <ReportImageFigure
-                                key={image.elementId}
-                                image={image}
+                        {section.subsections.length > 0 && (
+                          <div className="qws-report__subsections">
+                            {section.subsections.map((subsection) => (
+                              <ReportSubsectionBlock
+                                key={subsection.containerId}
+                                subsection={subsection}
                                 characterId={characterId}
-                                failed={failedImages.has(image.elementId)}
-                                onError={() => markImageFailed(image.elementId)}
+                                failedImages={failedImages}
+                                onImageError={markImageFailed}
                               />
                             ))}
                           </div>
-                        )}
-
-                        {section.texts.length > 0 && (
-                          <div className="qws-report__texts">
-                            {section.texts.map((text) => (
-                              <p key={text.elementId} className="qws-report__text">
-                                {text.text}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-
-                        {section.arrows.length > 0 && (
-                          <ul className="qws-report__annotations">
-                            {section.arrows.map((arrow) => (
-                              <li key={arrow.elementId}>{arrow.text}</li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {section.terms.length > 0 && (
-                          <div className="qws-report__terms">
-                            <span className="qws-report__terms-label">涉及词条</span>
-                            {section.terms.map((term) => (
-                              <span
-                                key={term.termId}
-                                className={`qws-report__term-chip${term.missing ? ' is-missing' : ''}`}
-                                title={term.missing ? '词条库未加载或词条已删除' : term.name}
-                              >
-                                {term.name}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {section.isEmpty && (
-                          <p className="qws-report__empty-section">（本节还没有内容）</p>
                         )}
                       </section>
                     );
@@ -583,6 +561,113 @@ export function ReportView({
         </article>
       </div>
     </div>
+  );
+}
+
+interface ReportSectionBodyProps {
+  section: ReportSectionContent;
+  characterId: string;
+  failedImages: ReadonlySet<string>;
+  onImageError: (elementId: string) => void;
+  /** 空提示；父节有子小节时传 null，避免误报「本节还没有内容」。 */
+  emptyText: string | null;
+}
+
+/** 节 / 小节的直属内容（备注 → 图片 → 文字 → 标注 → 涉及词条 → 空提示）。 */
+function ReportSectionBody({
+  section,
+  characterId,
+  failedImages,
+  onImageError,
+  emptyText,
+}: ReportSectionBodyProps) {
+  return (
+    <>
+      {section.note && <blockquote className="qws-report__note">{section.note}</blockquote>}
+
+      {section.images.length > 0 && (
+        <div className="qws-report__images">
+          {section.images.map((image) => (
+            <ReportImageFigure
+              key={image.elementId}
+              image={image}
+              characterId={characterId}
+              failed={failedImages.has(image.elementId)}
+              onError={() => onImageError(image.elementId)}
+            />
+          ))}
+        </div>
+      )}
+
+      {section.texts.length > 0 && (
+        <div className="qws-report__texts">
+          {section.texts.map((text) => (
+            <p key={text.elementId} className="qws-report__text">
+              {text.text}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {section.arrows.length > 0 && (
+        <ul className="qws-report__annotations">
+          {section.arrows.map((arrow) => (
+            <li key={arrow.elementId}>{arrow.text}</li>
+          ))}
+        </ul>
+      )}
+
+      {section.terms.length > 0 && (
+        <div className="qws-report__terms">
+          <span className="qws-report__terms-label">涉及词条</span>
+          {section.terms.map((term) => (
+            <span
+              key={term.termId}
+              className={`qws-report__term-chip${term.missing ? ' is-missing' : ''}`}
+              title={term.missing ? '词条库未加载或词条已删除' : term.name}
+            >
+              {term.name}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {emptyText && <p className="qws-report__empty-section">{emptyText}</p>}
+    </>
+  );
+}
+
+interface ReportSubsectionBlockProps {
+  subsection: ReportSubsection;
+  characterId: string;
+  failedImages: ReadonlySet<string>;
+  onImageError: (elementId: string) => void;
+}
+
+/** 子容器小节（07 §5）：只读展示，不在报告页拖拽，排序在 P2d 结构树。 */
+function ReportSubsectionBlock({
+  subsection,
+  characterId,
+  failedImages,
+  onImageError,
+}: ReportSubsectionBlockProps) {
+  return (
+    <section
+      className="qws-report__subsection"
+      aria-label={`${subsection.number} ${subsection.title}`}
+    >
+      <header className="qws-report__subsection-head">
+        <span className="qws-report__subsection-no">{subsection.number}</span>
+        <h4 className="qws-report__subsection-title">{subsection.title}</h4>
+      </header>
+      <ReportSectionBody
+        section={subsection}
+        characterId={characterId}
+        failedImages={failedImages}
+        onImageError={onImageError}
+        emptyText={subsection.isEmpty ? EMPTY_SUBSECTION_HINT : null}
+      />
+    </section>
   );
 }
 

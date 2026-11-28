@@ -6,7 +6,7 @@
  * - 节序只在同一类别内移动，不修改 `container.categoryId`（跨类别移动只走 P2 结构树）。
  */
 
-import { containersOfCategory, sortCategories } from '../../../shared/domain';
+import { containersOfCategory, parentIdOf, sortCategories } from '../../../shared/domain';
 import type { Category, Container } from '../../../shared/types';
 
 export type DropPosition = 'before' | 'after';
@@ -56,7 +56,10 @@ export function planCategoryOrder(
   return areIdsEqual(nextIds, ordered.map((category) => category.id)) ? null : nextIds;
 }
 
-/** 同一类别内的容器顺序（按当前 order / 标题排序后重排）。 */
+/**
+ * 同一类别内顶层容器的顺序（按当前 order / 标题排序后重排）。
+ * 子容器排序只在 P2d 结构树里做，报告页不拖拽、也不改子容器 order（P5c R6、07 §5.2）。
+ */
 export function planContainerOrder(
   containers: readonly Container[],
   categoryId: string,
@@ -64,7 +67,9 @@ export function planContainerOrder(
   targetId: string,
   position: DropPosition,
 ): string[] | null {
-  const visible = containersOfCategory(containers, categoryId);
+  const visible = containersOfCategory(containers, categoryId).filter(
+    (container) => parentIdOf(container) === null,
+  );
   const moved = moveId(
     visible.map((container) => container.id),
     movingId,

@@ -195,13 +195,17 @@ export async function probeMissingImages(
 function collectImageFileNames(report: ReportModel): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
+  const addSection = (images: ReportModel['chapters'][number]['sections'][number]['images']): void => {
+    for (const image of images) {
+      if (!image.fileName || seen.has(image.fileName)) continue;
+      seen.add(image.fileName);
+      result.push(image.fileName);
+    }
+  };
   for (const chapter of report.chapters) {
     for (const section of chapter.sections) {
-      for (const image of section.images) {
-        if (!image.fileName || seen.has(image.fileName)) continue;
-        seen.add(image.fileName);
-        result.push(image.fileName);
-      }
+      addSection(section.images);
+      for (const subsection of section.subsections) addSection(subsection.images);
     }
   }
   return result;

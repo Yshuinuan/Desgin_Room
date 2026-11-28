@@ -399,6 +399,50 @@
   word-break: break-word;
 }
 
+/* ------------------------------- 子容器小节 ------------------------------ */
+
+.qws-report__subsections {
+  margin-top: var(--qws-space-5);
+  padding-left: var(--qws-space-6);
+  border-left: 1px solid var(--qws-color-border);
+}
+
+.qws-report__subsection {
+  margin-top: var(--qws-space-5);
+}
+
+.qws-report__subsection:first-child {
+  margin-top: 0;
+}
+
+.qws-report__subsection-head {
+  display: flex;
+  align-items: center;
+  gap: var(--qws-space-2);
+  padding-bottom: var(--qws-space-1);
+  border-bottom: 1px dashed var(--qws-color-border);
+}
+
+.qws-report__subsection-no {
+  flex: none;
+  color: var(--qws-color-accent);
+  font-family: var(--qws-font-mono);
+  font-size: var(--qws-font-11);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qws-report__subsection-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--qws-color-text);
+  font-size: var(--qws-font-15);
+  font-weight: 500;
+  line-height: var(--qws-line-normal);
+  word-break: break-word;
+}
+
 /* --------------------------------- 图片 --------------------------------- */
 
 .qws-report__images {
@@ -719,6 +763,10 @@
 
   .qws-report__sections {
     padding-left: 36px;
+  }
+
+  .qws-report__subsections {
+    padding-left: var(--qws-space-3);
   }
 
   .qws-report__chapter-status {

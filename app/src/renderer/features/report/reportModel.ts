@@ -1,8 +1,8 @@
 /**
- * 报告计算（01 §4.4、§10.1–10.6；任务书 R1、R3–R6）：
+ * 报告计算（01 §4.4、§10.1–10.6；任务书 R1、R3–R6；06 §6.6；07 §5）：
  * 从当前 `CanvasDoc` + 词条库现算，不存第二份数据；纯函数，无 React / DOM / 文件访问。
  *
- * 结构：角色 → 章（启用类别，按 order）→ 节（容器，按 order）→ 节内元素。
+ * 结构：收藏品 → 章（启用类别，按 order）→ 节（顶层容器，按 order）→ 小节（子容器，按 order）→ 元素。
  * 节内顺序：备注 → 图片（A8 排序）→ 文字（A8）→ 有标签箭头（起点排序）→ 涉及词条（按名称）。
  */
 
@@ -14,10 +14,13 @@ import {
   isImageElement,
   isTermCardElement,
   isTextElement,
+  parentIdOf,
+  sortContainers,
   sortElementsForReport,
   unarchivedElements,
 } from '../../../shared/domain';
 import { CATEGORY_KIND_LABELS, REPORT_ROW_THRESHOLD } from '../../../shared/constants';
+import { categoryKindId, createBuiltinKinds, defaultKindName } from '../../../shared/kinds';
 import { displayName } from '../../../shared/ids';
 import type {
   ArrowElement,
@@ -29,6 +32,7 @@ import type {
   ChecklistProgress,
   Container,
   ImageElement,
+  KindConfig,
   TermCardElement,
   TermWithStats,
   TextElement,
@@ -42,6 +46,9 @@ export const UNARCHIVED_TITLE = '未归档';
 export const NO_CHAPTER_HINT = '还没有类别。去划分里建一个，报告会自动出现';
 /** 未知词条 / 词条库未就绪时的占位名（仅影响显示，不丢数据）。 */
 export const UNKNOWN_TERM_NAME = '（未知词条）';
+/** 空父节 / 空子节的占位文案。 */
+export const EMPTY_SECTION_HINT = '（本节还没有内容）';
+export const EMPTY_SUBSECTION_HINT = '（本小节还没有内容）';
 
 const NAME_COLLATOR = new Intl.Collator('zh-Hans-CN');
 
@@ -80,17 +87,34 @@ export interface ReportTerm {
   missing: boolean;
 }
 
-export interface ReportSection {
-  containerId: string;
-  title: string;
-  /** 节号，如 `1.1`。 */
-  number: string;
+/** 节 / 小节共有的直属内容（不含子小节）。 */
+export interface ReportSectionContent {
   note: string;
   images: ReportImage[];
   texts: ReportText[];
   arrows: ReportArrow[];
   terms: ReportTerm[];
-  /** 备注、图、文、标注、词条全空。 */
+}
+
+/** 小节 = 子容器（07 §5）：只有直属内容，不会再有下一层。 */
+export interface ReportSubsection extends ReportSectionContent {
+  containerId: string;
+  title: string;
+  /** 小节号，如 `1.1.1`。 */
+  number: string;
+  /** 直属内容为空（备注/图/文/标注/词条全空）。 */
+  isEmpty: boolean;
+}
+
+/** 节 = 顶层容器；父内容在子小节之前。 */
+export interface ReportSection extends ReportSectionContent {
+  containerId: string;
+  title: string;
+  /** 节号，如 `1.1`。 */
+  number: string;
+  /** 子容器小节，按 order；只在有子时非空。 */
+  subsections: ReportSubsection[];
+  /** 直属内容与子小节都为空。 */
   isEmpty: boolean;
 }
 
@@ -100,6 +124,7 @@ export interface ReportChapter {
   number: number;
   title: string;
   kind: CategoryKind;
+  /** 章标题括号里的类型：角色为服装套/动作条目，奇物为当前品类的预设名。 */
   kindLabel: string;
   typeLabel: string | null;
   progress: ChecklistProgress;
@@ -126,6 +151,10 @@ export interface ReportUnarchived {
 
 export interface ReportHeader {
   name: string;
+  /** 品类 id；旧数据缺省 `character`。 */
+  kindId: string;
+  /** 品类显示名（角色/场景/自定义名）。 */
+  kindName: string;
   source: string;
   tags: string[];
   summary: string;
@@ -133,6 +162,8 @@ export interface ReportHeader {
   outfitCount: number;
   /** 全部类别（含停用）的动作条目数。 */
   actionCount: number;
+  /** 全部类别数（含停用），奇物抬头用。 */
+  categoryCount: number;
   /** 画布上的图片元素数（同一文件放两次算两张）。 */
   imageCount: number;
 }
@@ -150,22 +181,34 @@ export interface ReportModel {
 
 export interface BuildReportInput {
   markAiInReport?: boolean;
-  meta: Pick<CharacterMeta, 'name' | 'source' | 'tags' | 'summary'>;
+  meta: Pick<CharacterMeta, 'name' | 'source' | 'tags' | 'summary' | 'kindId'>;
   doc: CanvasDoc;
   terms: readonly TermWithStats[];
+  /** 当前品类配置；不传时对内置品类自动用内置配置，自定义品类回退 id。 */
+  kind?: KindConfig | null;
 }
 
 /** 报告计算入口（纯函数；页面用 useMemo 包住，数据不变不重复算）。 */
-export function buildReport({ meta, doc, terms, markAiInReport = true }: BuildReportInput): ReportModel {
+export function buildReport({
+  meta,
+  doc,
+  terms,
+  kind,
+  markAiInReport = true,
+}: BuildReportInput): ReportModel {
   const elementById = new Map<string, CanvasElement>();
   for (const element of doc.elements) elementById.set(element.id, element);
 
   const termById = new Map<string, TermWithStats>();
   for (const term of terms) termById.set(term.id, term);
 
+  const kindId = meta.kindId?.trim() || 'character';
+  const resolvedKind =
+    kind ?? createBuiltinKinds().find((item) => item.id === kindId) ?? null;
+
   const categories = activeCategoriesInOrder(doc.categories);
   const chapters: ReportChapter[] = categories.map((category, index) =>
-    buildChapter(category, index + 1, doc, elementById, termById, markAiInReport),
+    buildChapter(category, index + 1, doc, elementById, termById, markAiInReport, resolvedKind),
   );
 
   const unarchived = buildUnarchived(doc);
@@ -177,11 +220,17 @@ export function buildReport({ meta, doc, terms, markAiInReport = true }: BuildRe
   return {
     header: {
       name: displayName(meta.name),
+      kindId,
+      kindName: resolvedKind?.name ?? defaultKindName(kindId),
       source: meta.source.trim(),
       tags: meta.tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0),
       summary: meta.summary.trim(),
-      outfitCount: doc.categories.filter((category) => category.kind === 'outfit').length,
-      actionCount: doc.categories.filter((category) => category.kind === 'action').length,
+      // v3：类别归属以 kindId 为准；旧数据缺省回退旧 kind，保证升级前后数字一致。
+      outfitCount: doc.categories.filter((category) => categoryKindId(category) === 'outfit')
+        .length,
+      actionCount: doc.categories.filter((category) => categoryKindId(category) === 'action')
+        .length,
+      categoryCount: doc.categories.length,
       imageCount: doc.elements.filter(isImageElement).length,
     },
     chapters,
@@ -198,11 +247,38 @@ function buildChapter(
   elementById: ReadonlyMap<string, CanvasElement>,
   termById: ReadonlyMap<string, TermWithStats>,
   markAiInReport: boolean,
+  kind: KindConfig | null,
 ): ReportChapter {
   const containers = containersOfCategory(doc.containers, category.id);
-  const sections = containers.map((container, index) =>
-    buildSection(container, `${number}.${index + 1}`, elementById, termById, markAiInReport),
-  );
+  const { topLevel, childrenByParent } = groupTwoLevelContainers(containers);
+  const sections = topLevel.map((container, index) => {
+    const sectionNumber = `${number}.${index + 1}`;
+    const children = childrenByParent.get(container.id) ?? [];
+    const subsections = children.map((child, childIndex) =>
+      buildSubsection(
+        child,
+        `${sectionNumber}.${childIndex + 1}`,
+        elementById,
+        termById,
+        markAiInReport,
+      ),
+    );
+    const content = buildSectionContent(
+      container,
+      elementById,
+      termById,
+      markAiInReport,
+    );
+    return {
+      ...content,
+      containerId: container.id,
+      title: container.title.trim() || '未命名容器',
+      number: sectionNumber,
+      subsections,
+      isEmpty: content.isEmpty && subsections.length === 0,
+    };
+  });
+
   const checklist = category.checklist.slice().sort((a, b) => a.order - b.order);
   const uncheckedItemNames = checklist
     .filter((item) => !item.checked)
@@ -213,7 +289,7 @@ function buildChapter(
     number,
     title: category.name.trim() || '未命名类别',
     kind: category.kind,
-    kindLabel: CATEGORY_KIND_LABELS[category.kind],
+    kindLabel: categoryKindLabel(kind, category),
     typeLabel: category.typeLabel?.trim() || null,
     progress: categoryProgress(category),
     sections,
@@ -222,13 +298,60 @@ function buildChapter(
   };
 }
 
-function buildSection(
+/**
+ * 同类别容器分成两层（07 §3）：父必须是本类别顶层容器；坏数据（父不存在/父是子）
+ * 按顶层兜底，不丢容器。排序沿用 shared/domain 的 order + title。
+ */
+function groupTwoLevelContainers(containers: readonly Container[]): {
+  topLevel: Container[];
+  childrenByParent: Map<string, Container[]>;
+} {
+  const byId = new Map(containers.map((container) => [container.id, container]));
+  const topLevel: Container[] = [];
+  const childrenByParent = new Map<string, Container[]>();
+  for (const container of containers) {
+    const parentId = parentIdOf(container);
+    const parent = parentId ? byId.get(parentId) : undefined;
+    if (parent && parentIdOf(parent) === null) {
+      const siblings = childrenByParent.get(parent.id) ?? [];
+      siblings.push(container);
+      childrenByParent.set(parent.id, siblings);
+    } else {
+      topLevel.push(container);
+    }
+  }
+  return { topLevel: sortContainers(topLevel), childrenByParent };
+}
+
+function buildSubsection(
   container: Container,
   number: string,
   elementById: ReadonlyMap<string, CanvasElement>,
   termById: ReadonlyMap<string, TermWithStats>,
   markAiInReport: boolean,
-): ReportSection {
+): ReportSubsection {
+  const content = buildSectionContent(
+    container,
+    elementById,
+    termById,
+    markAiInReport,
+  );
+  return {
+    ...content,
+    containerId: container.id,
+    title: container.title.trim() || '未命名容器',
+    number,
+    isEmpty: content.isEmpty,
+  };
+}
+
+/** 一个容器的直属内容；子容器不会递归进来（07 §5.1）。 */
+function buildSectionContent(
+  container: Container,
+  elementById: ReadonlyMap<string, CanvasElement>,
+  termById: ReadonlyMap<string, TermWithStats>,
+  markAiInReport: boolean,
+): ReportSectionContent & { isEmpty: boolean } {
   const elements = elementsOfContainer(container, elementById);
   const imageElements = sortElementsForReport(elements.filter(isImageElement)).filter(isImageElement);
   const imageNumbers = new Map<string, number>();
@@ -247,16 +370,15 @@ function buildSection(
   ).map((arrow) => ({
     elementId: arrow.id,
     label: arrow.label.trim(),
-    text: formatReportArrow(arrow, imageNumbers, elementById, termById) + (arrow.aiOrigin && markAiInReport ? '（AI）' : ''),
+    text:
+      formatReportArrow(arrow, imageNumbers, elementById, termById) +
+      (arrow.aiOrigin && markAiInReport ? '（AI）' : ''),
   }));
 
   const terms = buildSectionTerms(elements.filter(isTermCardElement), termById);
   const note = container.note.trim();
 
   return {
-    containerId: container.id,
-    title: container.title.trim() || '未命名容器',
-    number,
     note,
     images,
     texts,
@@ -269,6 +391,18 @@ function buildSection(
       arrows.length === 0 &&
       terms.length === 0,
   };
+}
+
+/** 章类型标签：奇物用当前品类的预设名；角色/旧数据回落原「服装套/动作条目」。 */
+export function categoryKindLabel(
+  kind: KindConfig | null,
+  category: Pick<Category, 'kind' | 'kindId'>,
+): string {
+  const presetId = categoryKindId(category);
+  const preset = kind?.categoryPresets.find((item) => item.id === presetId);
+  if (preset) return preset.name;
+  if (presetId === 'outfit' || presetId === 'action') return CATEGORY_KIND_LABELS[presetId];
+  return presetId || '类别';
 }
 
 /** 容器关联的元素：按 elementIds 去重，跳过已被删除的元素（R4）。 */

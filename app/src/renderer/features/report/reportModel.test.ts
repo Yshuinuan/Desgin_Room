@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { unarchivedElements } from '../../../shared/domain';
-import type { ArrowElement, CanvasElement } from '../../../shared/types';
+import type { ArrowElement, CanvasElement, KindConfig } from '../../../shared/types';
 import {
   buildReport,
+  categoryKindLabel,
   chapterChecklistText,
   formatReportArrow,
   pickEnglishAlias,
@@ -12,7 +13,27 @@ import {
   unassignedContainerText,
   UNKNOWN_TERM_NAME,
 } from './reportModel';
-import { makeDoc, makeEmptyDoc, makeLargeDoc, makeMeta, makeTerms } from './reportTestFixtures';
+import {
+  makeDoc,
+  makeEmptyDoc,
+  makeLargeDoc,
+  makeMeta,
+  makeNestedDoc,
+  makeSceneDoc,
+  makeSceneMeta,
+  makeTerms,
+} from './reportTestFixtures';
+
+const CUSTOM_KIND: KindConfig = {
+  id: 'kind-bio',
+  name: '生物',
+  structure: 'loose',
+  builtIn: false,
+  categoryPresets: [{ id: 'main', name: '生物拆解', checklist: ['结构', '习性'] }],
+  termKinds: [],
+  aiPrompt: '',
+  promptVersion: 1,
+};
 
 function buildFixtureReport() {
   return buildReport({ meta: makeMeta(), doc: makeDoc(), terms: makeTerms() });
@@ -260,6 +281,137 @@ describe('buildReport · 涉及词条', () => {
     expect(pickEnglishAlias(['123', '456'])).toBeNull();
     expect(pickEnglishAlias([' ', ''])).toBeNull();
     expect(pickEnglishAlias(['A B'])).toBe('A B');
+  });
+});
+
+describe('buildReport · 品类抬头', () => {
+  it('角色：kindId 缺省按 character，头部带「角色」并保留旧统计', () => {
+    const report = buildReport({ meta: makeMeta(), doc: makeDoc(), terms: makeTerms() });
+    expect(report.header).toMatchObject({
+      kindId: 'character',
+      kindName: '角色',
+      categoryCount: 4,
+      outfitCount: 3,
+      actionCount: 1,
+    });
+  });
+
+  it('场景：品类名来自 kindName，章类型标签用品类预设名「场景拆解」', () => {
+    const report = buildReport({ meta: makeSceneMeta(), doc: makeSceneDoc(), terms: [] });
+    expect(report.header).toMatchObject({
+      kindId: 'scene',
+      kindName: '场景',
+      categoryCount: 1,
+      outfitCount: 0,
+      actionCount: 0,
+    });
+    expect(report.chapters[0].kindLabel).toBe('场景拆解');
+    expect(report.chapters[0].sections[0].number).toBe('1.1');
+    expect(report.chapters[0].sections[0].subsections[0].number).toBe('1.1.1');
+  });
+
+  it('自定义品类：kindName 与类别预设名均取配置；配置缺失时回退 id', () => {
+    const meta = makeMeta({ id: 'bio-1', kindId: CUSTOM_KIND.id, name: '生物甲' });
+    const doc = structuredClone(makeSceneDoc());
+    doc.categories[0].kindId = 'main';
+    doc.categories[0].name = '个体';
+    const withKind = buildReport({ meta, doc, terms: [], kind: CUSTOM_KIND });
+    expect(withKind.header).toMatchObject({ kindId: 'kind-bio', kindName: '生物' });
+    expect(withKind.chapters[0].kindLabel).toBe('生物拆解');
+
+    const withoutKind = buildReport({ meta, doc, terms: [], kind: null });
+    expect(withoutKind.header.kindName).toBe('kind-bio');
+    expect(withoutKind.chapters[0].kindLabel).toBe('main');
+  });
+
+  it('品类标签回退：旧 kind 仍显示服装套/动作条目', () => {
+    expect(categoryKindLabel(null, { kind: 'action', kindId: undefined })).toBe('动作条目');
+    expect(categoryKindLabel(null, { kind: 'outfit', kindId: undefined })).toBe('服装套');
+    expect(categoryKindLabel(CUSTOM_KIND, { kind: 'outfit', kindId: 'main' })).toBe('生物拆解');
+  });
+});
+
+describe('buildReport · 容器两级小节', () => {
+  function nestedReport() {
+    return buildReport({ meta: makeMeta(), doc: makeNestedDoc(), terms: makeTerms() });
+  }
+
+  it('章 = 类别，节 = 顶层容器，小节 = 子容器；编号 1.1 / 1.1.1 / 1.1.2', () => {
+    const report = nestedReport();
+    const chapter = report.chapters[0];
+    expect(chapter.sections.map((section) => [section.number, section.title])).toEqual([
+      ['1.1', '上衣'],
+      ['1.2', '分组'],
+      ['1.3', '腰部'],
+    ]);
+    expect(chapter.sections[0].subsections.map((sub) => [sub.number, sub.title])).toEqual([
+      ['1.1.1', '领口'],
+      ['1.1.2', '袖口'],
+    ]);
+    expect(chapter.sections[1].subsections.map((sub) => [sub.number, sub.title])).toEqual([
+      ['1.2.1', '分组子项'],
+    ]);
+    expect(chapter.sections[2].subsections).toEqual([]);
+  });
+
+  it('父节顺序：父备注 → 父直属元素 → 子小节；子元素不并入父节', () => {
+    const parent = nestedReport().chapters[0].sections[0];
+    expect(parent.note).toBe('父备注第一行\n第二行');
+    expect(parent.images.map((image) => [image.number, image.elementId])).toEqual([
+      [1, 'p-img'],
+      [2, 'shared-img'],
+    ]);
+    expect(parent.texts.map((text) => text.elementId)).toEqual(['p-text']);
+    expect(parent.arrows.map((arrow) => arrow.text)).toEqual(['图 1 → 父文字：父箭头']);
+    expect(parent.terms.map((term) => term.termId)).toEqual(['term-ku']);
+    // 子容器自己的元素不能出现在父节（除非手动双挂，见下一条）。
+    expect(parent.images.some((image) => image.elementId === 'c1-img')).toBe(false);
+    expect(parent.texts.some((text) => text.elementId === 'c1-text')).toBe(false);
+  });
+
+  it('同一元素手动同时挂父+子：父节与子小节各出现一次，各自图号独立', () => {
+    const parent = nestedReport().chapters[0].sections[0];
+    const child = parent.subsections[0];
+    expect(parent.images.map((image) => image.elementId)).toEqual(['p-img', 'shared-img']);
+    expect(parent.images.find((image) => image.elementId === 'shared-img')?.number).toBe(2);
+    expect(child.images.map((image) => [image.number, image.elementId])).toEqual([
+      [1, 'c1-img'],
+      [2, 'shared-img'],
+    ]);
+    expect(child.note).toBe('领口备注');
+    expect(child.texts.map((text) => text.elementId)).toEqual(['c1-text']);
+    expect(child.arrows.map((arrow) => arrow.text)).toEqual(['图 1 → 子文字：子箭头']);
+    expect(child.terms.map((term) => term.termId)).toEqual(['term-tasuki']);
+    expect(child.isEmpty).toBe(false);
+  });
+
+  it('空子节为空；只有子小节的父节不算空；父无直属内容仍显示标题/备注', () => {
+    const chapter = nestedReport().chapters[0];
+    const parent = chapter.sections[0];
+    const emptyChild = parent.subsections[1];
+    expect(emptyChild.title).toBe('袖口');
+    expect(emptyChild.isEmpty).toBe(true);
+
+    const group = chapter.sections[1];
+    expect(group.note).toBe('只有子小节');
+    expect(group.images).toEqual([]);
+    expect(group.texts).toEqual([]);
+    expect(group.terms).toEqual([]);
+    expect(group.subsections).toHaveLength(1);
+    expect(group.isEmpty).toBe(false);
+  });
+
+  it('停用类别里的父子都不出现；未归类/孤儿父子都计入提示、不进报告', () => {
+    const doc = makeNestedDoc();
+    const report = buildReport({ meta: makeMeta(), doc, terms: makeTerms() });
+    expect(report.chapters.map((chapter) => chapter.title)).toEqual(['上衣']);
+    expect(report.unassignedContainerCount).toBe(4);
+    expect(unassignedContainerText(report.unassignedContainerCount)).toBe(
+      '另有 4 个容器未归类别，未纳入报告',
+    );
+    // 父子都算关联，nested fixture 里没有未归档元素。
+    expect(unarchivedElements(doc)).toHaveLength(0);
+    expect(report.unarchived).toBeNull();
   });
 });
 

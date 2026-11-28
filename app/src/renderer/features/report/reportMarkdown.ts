@@ -8,8 +8,15 @@
  */
 
 import { fileExtension, sanitizeFileBaseName } from '../../../shared/ids';
-import type { ReportModel, ReportTerm } from './reportModel';
+import type {
+  ReportModel,
+  ReportSection,
+  ReportSubsection,
+  ReportTerm,
+} from './reportModel';
 import {
+  EMPTY_SECTION_HINT,
+  EMPTY_SUBSECTION_HINT,
   NO_CHAPTER_HINT,
   UNARCHIVED_TITLE,
   unarchivedCountText,
@@ -43,25 +50,29 @@ export interface BuildReportMarkdownOptions {
   assets?: ReportAssetPlan;
 }
 
-/** 资源计划：章节 → 节 → 图片顺序首次出现，同一入库文件只保留一份。 */
+/** 资源计划：章节 → 节 → 直属图片 → 子小节图片的顺序首次出现，同一入库文件只保留一份。 */
 export function buildReportAssets(report: ReportModel): ReportAssetPlan {
   const assets: ReportAsset[] = [];
   const byFileName = new Map<string, ReportAsset>();
+  const addSection = (section: ReportSection | ReportSubsection): void => {
+    for (const image of section.images) {
+      if (!image.fileName || byFileName.has(image.fileName)) continue;
+      const index = assets.length + 1;
+      const exportName = buildExportImageName(index, image.fileName, image.originalName);
+      const asset: ReportAsset = {
+        index,
+        fileName: image.fileName,
+        exportName,
+        relativePath: `assets/${exportName}`,
+      };
+      assets.push(asset);
+      byFileName.set(image.fileName, asset);
+    }
+  };
   for (const chapter of report.chapters) {
     for (const section of chapter.sections) {
-      for (const image of section.images) {
-        if (!image.fileName || byFileName.has(image.fileName)) continue;
-        const index = assets.length + 1;
-        const exportName = buildExportImageName(index, image.fileName, image.originalName);
-        const asset: ReportAsset = {
-          index,
-          fileName: image.fileName,
-          exportName,
-          relativePath: `assets/${exportName}`,
-        };
-        assets.push(asset);
-        byFileName.set(image.fileName, asset);
-      }
+      addSection(section);
+      for (const subsection of section.subsections) addSection(subsection);
     }
   }
   return { assets, byFileName };
@@ -154,6 +165,7 @@ export function buildReportMarkdown(options: BuildReportMarkdownOptions): string
   push(`# ${escapeMarkdownText(report.header.name)} · 结构报告`, '');
 
   const info: string[] = [];
+  info.push(`品类：${escapeMarkdownText(report.header.kindName)}`);
   if (report.header.source) info.push(`出处：${escapeMarkdownText(report.header.source)}`);
   if (report.header.tags.length > 0) {
     info.push(`标签：${report.header.tags.map((tag) => escapeMarkdownText(tag)).join(' / ')}`);
@@ -161,10 +173,12 @@ export function buildReportMarkdown(options: BuildReportMarkdownOptions): string
   if (report.header.summary) info.push(`一句话：${escapeMarkdownText(report.header.summary)}`);
   if (info.length > 0) push(...info.map((line) => `- ${line}`), '');
 
-  push(
-    `服装 ${report.header.outfitCount} 套 · 动作 ${report.header.actionCount} 个 / 图片 ${report.header.imageCount} 张`,
-    '',
-  );
+  // 角色保留旧统计行；奇物显示全部类别数（含停用），与首页卡片 categoryCount 一致。
+  const stats =
+    report.header.kindId === 'character'
+      ? `服装 ${report.header.outfitCount} 套 · 动作 ${report.header.actionCount} 个 / 图片 ${report.header.imageCount} 张`
+      : `类别 ${report.header.categoryCount} 个 / 图片 ${report.header.imageCount} 张`;
+  push(stats, '');
 
   if (report.chapters.length === 0) {
     push(NO_CHAPTER_HINT, '');
@@ -172,57 +186,20 @@ export function buildReportMarkdown(options: BuildReportMarkdownOptions): string
 
   for (const chapter of report.chapters) {
     push(
-      `## 第 ${chapter.number} 章 ${escapeMarkdownText(chapter.title)}（${chapter.kindLabel}）｜拆解 ${chapter.progress.checked}/${chapter.progress.total}`,
+      `## 第 ${chapter.number} 章 ${escapeMarkdownText(chapter.title)}（${escapeMarkdownText(chapter.kindLabel)}）｜拆解 ${chapter.progress.checked}/${chapter.progress.total}`,
       '',
     );
     if (chapter.sections.length === 0) push('（本章还没有容器）', '');
     for (const section of chapter.sections) {
       push(`### ${section.number} ${escapeMarkdownText(section.title)}`, '');
-      if (section.note) push(blockquote(section.note), '');
+      pushSectionBody(push, section, assets, missingFileNames, includeEnglishAliases);
+      if (section.isEmpty) push(EMPTY_SECTION_HINT, '');
 
-      if (section.images.length > 0) {
-        push('**图片**', '');
-        for (const image of section.images) {
-          push(`- 图 ${image.number} · ${escapeMarkdownText(image.displayName)}`);
-          const asset = assets.byFileName.get(image.fileName);
-          if (!asset || missingFileNames.has(image.fileName)) {
-            push(`  [图片缺失：${image.displayName}]`);
-          } else {
-            push(
-              `  ![图 ${image.number} · ${escapeMarkdownText(image.displayName)}](${escapeMarkdownDestination(
-                asset.relativePath,
-              )})`,
-            );
-          }
-        }
-        push('');
+      for (const subsection of section.subsections) {
+        push(`#### ${subsection.number} ${escapeMarkdownText(subsection.title)}`, '');
+        pushSectionBody(push, subsection, assets, missingFileNames, includeEnglishAliases);
+        if (subsection.isEmpty) push(EMPTY_SUBSECTION_HINT, '');
       }
-
-      if (section.texts.length > 0) {
-        push('**文字**', '');
-        for (const text of section.texts) {
-          text.lines.forEach((line, index) => {
-            const prefix = index === 0 ? '- ' : '  ';
-            const hardBreak = index < text.lines.length - 1 ? '  ' : '';
-            push(`${prefix}${escapeMarkdownText(line)}${hardBreak}`);
-          });
-        }
-        push('');
-      }
-
-      if (section.arrows.length > 0) {
-        push('**标注**', '');
-        for (const arrow of section.arrows) {
-          push(`- ${escapeMarkdownText(arrow.text)}`);
-        }
-        push('');
-      }
-
-      if (section.terms.length > 0) {
-        push(`**涉及词条**：${section.terms.map((term) => formatTermName(term, includeEnglishAliases)).join('、')}`, '');
-      }
-
-      if (section.isEmpty) push('（本节还没有内容）', '');
     }
 
     if (chapter.done) push('**已拆完**', '');
@@ -256,6 +233,64 @@ export function buildReportMarkdown(options: BuildReportMarkdownOptions): string
   push('---', '', `生成时间：${formatReportDateTime(generatedAt)}`, `数据版本：${dataVersion}`);
 
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
+}
+
+type MarkdownPush = (...next: string[]) => void;
+
+/** 节 / 小节的直属内容（备注 → 图片 → 文字 → 标注 → 涉及词条）；子小节由外层另起标题。 */
+function pushSectionBody(
+  push: MarkdownPush,
+  section: ReportSection | ReportSubsection,
+  assets: ReportAssetPlan,
+  missingFileNames: ReadonlySet<string>,
+  includeEnglishAliases: boolean,
+): void {
+  if (section.note) push(blockquote(section.note), '');
+
+  if (section.images.length > 0) {
+    push('**图片**', '');
+    for (const image of section.images) {
+      push(`- 图 ${image.number} · ${escapeMarkdownText(image.displayName)}`);
+      const asset = assets.byFileName.get(image.fileName);
+      if (!asset || missingFileNames.has(image.fileName)) {
+        push(`  [图片缺失：${image.displayName}]`);
+      } else {
+        push(
+          `  ![图 ${image.number} · ${escapeMarkdownText(image.displayName)}](${escapeMarkdownDestination(
+            asset.relativePath,
+          )})`,
+        );
+      }
+    }
+    push('');
+  }
+
+  if (section.texts.length > 0) {
+    push('**文字**', '');
+    for (const text of section.texts) {
+      text.lines.forEach((line, index) => {
+        const prefix = index === 0 ? '- ' : '  ';
+        const hardBreak = index < text.lines.length - 1 ? '  ' : '';
+        push(`${prefix}${escapeMarkdownText(line)}${hardBreak}`);
+      });
+    }
+    push('');
+  }
+
+  if (section.arrows.length > 0) {
+    push('**标注**', '');
+    for (const arrow of section.arrows) {
+      push(`- ${escapeMarkdownText(arrow.text)}`);
+    }
+    push('');
+  }
+
+  if (section.terms.length > 0) {
+    push(
+      `**涉及词条**：${section.terms.map((term) => formatTermName(term, includeEnglishAliases)).join('、')}`,
+      '',
+    );
+  }
 }
 
 function formatTermName(term: ReportTerm, includeEnglishAliases: boolean): string {

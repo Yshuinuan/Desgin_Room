@@ -11,7 +11,16 @@ import {
   formatReportDateTime,
 } from './reportMarkdown';
 import { UNKNOWN_TERM_NAME, buildReport } from './reportModel';
-import { makeDoc, makeEmptyDoc, makeMeta, makeTerms } from './reportTestFixtures';
+import { LEGACY_MARKDOWN } from './reportLegacyGolden';
+import {
+  makeDoc,
+  makeEmptyDoc,
+  makeMeta,
+  makeNestedDoc,
+  makeSceneDoc,
+  makeSceneMeta,
+  makeTerms,
+} from './reportTestFixtures';
 
 const GENERATED_AT = new Date(2026, 10, 25, 1, 30);
 const DATA_VERSION = 7;
@@ -95,13 +104,121 @@ describe('Markdown 转义', () => {
 });
 
 describe('buildReportMarkdown · 正文结构', () => {
-  it('抬头：角色名 · 结构报告、出处/标签/一句话、统计行', () => {
+  it('抬头：角色名 · 结构报告、品类/出处/标签/一句话、统计行', () => {
     const markdown = fixtureMarkdown();
     expect(markdown.startsWith('# 巫女 · 结构报告\n')).toBe(true);
+    expect(markdown).toContain('- 品类：角色');
     expect(markdown).toContain('- 出处：雾岛物语');
     expect(markdown).toContain('- 标签：神社 / 战斗');
     expect(markdown).toContain('- 一句话：测试用角色');
     expect(markdown).toContain('服装 3 套 · 动作 1 个 / 图片 6 张');
+  });
+
+  it('AC1：旧 fixture（无 parentId）全文只多品类行 / dataVersion，正文逐字不变', () => {
+    const markdown = fixtureMarkdown({ dataVersion: 3 });
+    const normalized = markdown
+      .replace('- 品类：角色\n', '')
+      .replace('数据版本：3', '数据版本：1');
+    expect(normalized).toBe(LEGACY_MARKDOWN);
+    const body = (text: string): string =>
+      text.slice(text.indexOf('## 第 1 章'), text.indexOf('\n---\n'));
+    expect(body(markdown)).toBe(body(LEGACY_MARKDOWN));
+  });
+
+  it('两级小节：父备注/直属元素在子前，子标题 ####，编号 1.1.1 / 1.1.2', () => {
+    const report = buildReport({
+      meta: makeMeta(),
+      doc: makeNestedDoc(),
+      terms: makeTerms(),
+    });
+    const markdown = buildReportMarkdown({
+      report,
+      generatedAt: GENERATED_AT,
+      dataVersion: 3,
+    });
+    expect(markdown).toContain('## 第 1 章 上衣（服装套）｜拆解 1/2');
+    expect(markdown).toContain('### 1.1 上衣');
+    expect(markdown).toContain('### 1.2 分组');
+    expect(markdown).toContain('### 1.3 腰部');
+    expect(markdown).toContain('#### 1.1.1 领口');
+    expect(markdown).toContain('#### 1.1.2 袖口');
+    expect(markdown).toContain('#### 1.2.1 分组子项');
+
+    const parentNote = markdown.indexOf('> 父备注第一行');
+    const parentImage = markdown.indexOf('![图 1 · 父图.png]');
+    const sharedInParent = markdown.indexOf('![图 2 · 共享图.png]');
+    const childHeading = markdown.indexOf('#### 1.1.1 领口');
+    const childNote = markdown.indexOf('> 领口备注');
+    const childImage = markdown.indexOf('![图 1 · 领口图.png]');
+    expect(parentNote).toBeGreaterThanOrEqual(0);
+    expect(parentNote).toBeLessThan(parentImage);
+    expect(parentImage).toBeLessThan(sharedInParent);
+    expect(sharedInParent).toBeLessThan(childHeading);
+    expect(childHeading).toBeLessThan(childNote);
+    expect(childNote).toBeLessThan(childImage);
+    expect(markdown).toContain('**涉及词条**：袴（hakama）');
+    expect(markdown).toContain('**涉及词条**：襷（tasuki）');
+
+    expect(markdown).toContain('（本小节还没有内容）');
+    expect(markdown).not.toContain('（本节还没有内容）');
+    expect(markdown).not.toContain('停用类别');
+    expect(markdown).toContain('> 另有 4 个容器未归类别，未纳入报告');
+  });
+
+  it('两级小节的资源按父直属 → 子小节顺序编号，双挂图只导一份', () => {
+    const report = buildReport({ meta: makeMeta(), doc: makeNestedDoc(), terms: makeTerms() });
+    const plan = buildReportAssets(report);
+    expect(plan.assets.map((asset) => asset.exportName)).toEqual([
+      '1-父图.png',
+      '2-共享图.png',
+      '3-领口图.png',
+      '4-分组图.png',
+      '5-腰部图.png',
+    ]);
+    expect(plan.byFileName.get('shared-bbb.png')?.relativePath).toBe('assets/2-共享图.png');
+  });
+
+  it('场景抬头：品类：场景 + 类别数统计；章类型用品类预设名', () => {
+    const report = buildReport({ meta: makeSceneMeta(), doc: makeSceneDoc(), terms: [] });
+    const markdown = buildReportMarkdown({
+      report,
+      generatedAt: GENERATED_AT,
+      dataVersion: 3,
+    });
+    expect(markdown).toContain('- 品类：场景');
+    expect(markdown).toContain('类别 1 个 / 图片 2 张');
+    expect(markdown).not.toContain('服装 0 套');
+    expect(markdown).toContain('## 第 1 章 正殿（场景拆解）｜拆解 1/2');
+    expect(markdown).toContain('#### 1.1.1 正门');
+    expect(markdown).toContain('![图 1 · 正门.png]');
+  });
+
+  it('自定义品类抬头：品类显示配置名，统计走类别数', () => {
+    const kind = {
+      id: 'kind-bio',
+      name: '生物',
+      structure: 'loose' as const,
+      builtIn: false,
+      categoryPresets: [{ id: 'main', name: '生物拆解', checklist: ['结构'] }],
+      termKinds: [],
+      aiPrompt: '',
+      promptVersion: 1,
+    };
+    const meta = makeMeta({ id: 'bio-1', kindId: 'kind-bio', name: '生物甲' });
+    const doc = structuredClone(makeSceneDoc());
+    doc.categories[0].kindId = 'main';
+    doc.categories[0].name = '个体';
+    doc.containers = [];
+    doc.elements = [];
+    const report = buildReport({ meta, doc, terms: [], kind });
+    const markdown = buildReportMarkdown({
+      report,
+      generatedAt: GENERATED_AT,
+      dataVersion: 3,
+    });
+    expect(markdown).toContain('- 品类：生物');
+    expect(markdown).toContain('类别 1 个 / 图片 0 张');
+    expect(markdown).toContain('## 第 1 章 个体（生物拆解）｜拆解 1/2');
   });
 
   it('章标题带类型与进度，节标题 1.1，停用类别不出现', () => {
