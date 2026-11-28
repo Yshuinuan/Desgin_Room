@@ -1,19 +1,25 @@
-/** 选中类别时的检查器（P2，R12）：字段、停用、清单、模板入口、删除。 */
+/** 选中类别时的检查器（P2c）：字段、停用、清单、品类预设入口、删除。 */
 
 import { useId } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import {
   ACTION_TYPE_SUGGESTIONS,
-  CATEGORY_KIND_LABELS,
   OUTFIT_TYPE_SUGGESTIONS,
 } from '../../../shared/constants';
+import { categoryKindId } from '../../../shared/kinds';
 import type { Category } from '../../../shared/types';
 import { useCharacterDoc } from '../../stores/characterStore';
 import { Button, Checkbox, Field, Tag } from '../../ui';
 import { updateCategory, toggleCategoryDisabled } from './partitionCommands';
 import { ChecklistEditor } from './ChecklistEditor';
-import { validateCategoryName } from './partitionLogic';
-import { partitionUiActions } from './partitionStore';
+import {
+  categoryDeleteBlockReason,
+  categoryPresetName,
+  kindStructure,
+  validateCategoryName,
+} from './partitionLogic';
+import { partitionUiActions, useCurrentKind } from './partitionStore';
 import {
   CommitInput,
   CommitTextarea,
@@ -25,15 +31,26 @@ import './partition.css';
 
 export function CategoryInspector({ category }: { category: Category }) {
   const doc = useCharacterDoc();
+  const navigate = useNavigate();
+  const { kind } = useCurrentKind();
   const listId = useId();
-  const suggestions = category.kind === 'outfit' ? OUTFIT_TYPE_SUGGESTIONS : ACTION_TYPE_SUGGESTIONS;
+  const presetId = categoryKindId(category);
+  const presetName = categoryPresetName(kind, category);
+  const suggestions =
+    presetId === 'outfit'
+      ? OUTFIT_TYPE_SUGGESTIONS
+      : presetId === 'action'
+        ? ACTION_TYPE_SUGGESTIONS
+        : [];
   const checked = category.checklist.filter((item) => item.checked).length;
   const complete = category.checklist.length > 0 && checked === category.checklist.length;
+  const deleteBlocked = doc ? categoryDeleteBlockReason(doc, kind, category.id) : null;
+  const structure = kindStructure(kind);
 
   return (
     <div className="qws-partition-inspector">
       <div className="qws-partition-inspector__head">
-        <Tag tone="accent">{CATEGORY_KIND_LABELS[category.kind]}</Tag>
+        <Tag tone="accent">{presetName}</Tag>
         <span className={`qws-partition-inspector__state${complete ? ' is-complete' : ''}`}>
           {complete ? '已拆完' : '拆解中'}
         </span>
@@ -57,11 +74,17 @@ export function CategoryInspector({ category }: { category: Category }) {
       <ChecklistEditor category={category} />
 
       <Section title="类别字段">
-        <Field label="类型标签" hint="来自建议值，也可自填（留空 = 未填）">
+        <Field label="类型标签" hint="来自旧建议值，也可自填（留空 = 未填）">
           <CommitInput
             value={category.typeLabel ?? ''}
             list={listId}
-            placeholder={category.kind === 'outfit' ? '默认 / 战斗 / 幻想…' : '站姿 / 战斗 / 情绪…'}
+            placeholder={
+              presetId === 'outfit'
+                ? '默认 / 战斗 / 幻想…'
+                : presetId === 'action'
+                  ? '站姿 / 战斗 / 情绪…'
+                  : '可空'
+            }
             ariaLabel="类型标签"
             onCommit={(value) => updateCategory(category.id, { typeLabel: value.trim() || null })}
           />
@@ -81,7 +104,16 @@ export function CategoryInspector({ category }: { category: Category }) {
           />
         </Field>
 
-        <Field label="出处说明" hint={category.kind === 'outfit' ? '这套衣服出现在哪一话、哪张立绘' : '参考了哪部作品、哪张图'}>
+        <Field
+          label="出处说明"
+          hint={
+            presetId === 'outfit'
+              ? '这套衣服出现在哪一话、哪张立绘'
+              : presetId === 'action'
+                ? '参考了哪部作品、哪张图'
+                : '这个类别来自哪张图 / 哪段资料'
+          }
+        >
           <CommitInput
             value={category.sourceNote}
             placeholder="可空"
@@ -112,24 +144,42 @@ export function CategoryInspector({ category }: { category: Category }) {
           label="停用此类别"
         />
         <p className="qws-partition-hint">
-          停用后不进报告、不计入角色总进度；容器和元素都保留，可随时重新启用。
+          {structure === 'strict'
+            ? '当前品类是 strict：至少保留 1 个类别；停用后不进报告、不计入收藏品总进度。'
+            : '当前品类是 loose：类别可随意增删；停用后不进报告、不计入收藏品总进度。'}
+          容器和元素都保留，可随时重新启用。
         </p>
       </Section>
 
-      <Section title="操作">
-        <Button block onClick={() => partitionUiActions.openTemplateEditor()}>
-          编辑全局模板
+      <Section title="品类预设">
+        <Field label="类别预设（建好后不可改）" hint="预设在「设置 → 品类」里维护">
+          <div className="qws-partition-static">{presetName}</div>
+        </Field>
+        <p className="qws-partition-hint">
+          预设类别与清单的修改只影响以后新建的类别；这份类别的名称、清单、进度不会被改动。
+        </p>
+        <Button block onClick={() => navigate('/settings')}>
+          编辑品类预设（设置）
         </Button>
-        <p className="qws-partition-hint">改模板只影响以后新建的类别，不会改这份清单。</p>
       </Section>
 
       <Section title="危险区" className="qws-partition-section--danger">
-        <Button block variant="danger" onClick={() => partitionUiActions.requestDeleteCategory(category.id)}>
+        <Button
+          block
+          variant="danger"
+          disabled={Boolean(deleteBlocked)}
+          title={deleteBlocked ?? undefined}
+          onClick={() => partitionUiActions.requestDeleteCategory(category.id)}
+        >
           删除类别…
         </Button>
-        <p className="qws-partition-hint">
-          删除时可选择「容器一起删」或「容器保留但不绑类别」；元素永远不删。
-        </p>
+        {deleteBlocked ? (
+          <p className="qws-partition-hint is-warning">{deleteBlocked}</p>
+        ) : (
+          <p className="qws-partition-hint">
+            删除时可选择「容器一起删」或「容器保留但不绑类别」；元素永远不删。
+          </p>
+        )}
       </Section>
     </div>
   );

@@ -1,26 +1,28 @@
 /**
- * 划分模块的本地 UI 状态（P2 独占，不写进 P0 的 shared 契约）：
+ * 划分模块的本地 UI 状态（P2c 独占，不写进 P0 的 shared 契约）：
  * - 当前工具、结构树类别选中、检查器焦点、树的折叠状态；
- * - 全局模板的加载 / 保存（模板不在角色文档里，不进撤销栈）；
- * - 新建类别 / 编辑模板 / 删除类别三个弹层的开关。
+ * - 品类配置的加载（`window.qws.kinds`，用于类别 kindId / 预设清单 / strict-loose）；
+ * - 新建类别 / 删除类别两个弹层的开关。
  *
  * 容器选中沿用 P0 的 `selectionStore.containerIds`（切换模式时 P0 会清空）。
  */
 
 import { create } from 'zustand';
 
-import type { CategoryKind, ChecklistTemplate } from '../../../shared/types';
+import { requireKindsApi } from '../../../shared/ipc';
+import type { KindConfig } from '../../../shared/types';
 import { getQws, unwrap } from '../../stores/api';
+import { useCharacterMeta } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
 import { useWorkspaceModeStore } from '../../stores/workspaceModeStore';
-import { findTemplate, UNCATEGORIZED_KEY } from './partitionLogic';
+import { resolveKindConfig, UNCATEGORIZED_KEY } from './partitionLogic';
 
 export type PartitionTool = 'select' | 'rect' | 'polygon';
 
 /** 检查器当前展示哪一态；选中对象消失时回退。 */
 export type InspectorFocus = 'category' | 'container' | 'element' | 'overview';
 
-export type TemplatesStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type KindsStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface PartitionUiState {
   tool: PartitionTool;
@@ -29,10 +31,9 @@ export interface PartitionUiState {
   focus: InspectorFocus;
   collapsedCategoryIds: string[];
   uncategorizedCollapsed: boolean;
-  templates: ChecklistTemplate[] | null;
-  templatesStatus: TemplatesStatus;
-  templatesError: string | null;
-  templateDialogOpen: boolean;
+  kinds: KindConfig[] | null;
+  kindsStatus: KindsStatus;
+  kindsError: string | null;
   createCategoryOpen: boolean;
   deleteCategoryId: string | null;
 }
@@ -43,17 +44,16 @@ const initialState: PartitionUiState = {
   focus: 'overview',
   collapsedCategoryIds: [],
   uncategorizedCollapsed: false,
-  templates: null,
-  templatesStatus: 'idle',
-  templatesError: null,
-  templateDialogOpen: false,
+  kinds: null,
+  kindsStatus: 'idle',
+  kindsError: null,
   createCategoryOpen: false,
   deleteCategoryId: null,
 };
 
 export const usePartitionUiStore = create<PartitionUiState>(() => ({ ...initialState }));
 
-let templatesPromise: Promise<ChecklistTemplate[] | null> | null = null;
+let kindsPromise: Promise<KindConfig[] | null> | null = null;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -154,20 +154,13 @@ export const partitionUiActions = {
   },
 
   resetForCharacter(): void {
-    const { templates } = usePartitionUiStore.getState();
+    const { kinds, kindsStatus, kindsError } = usePartitionUiStore.getState();
     usePartitionUiStore.setState({
       ...initialState,
-      templates,
-      templatesStatus: templates ? 'ready' : 'idle',
+      kinds,
+      kindsStatus,
+      kindsError,
     });
-  },
-
-  openTemplateEditor(): void {
-    usePartitionUiStore.setState({ templateDialogOpen: true });
-  },
-
-  closeTemplateEditor(): void {
-    usePartitionUiStore.setState({ templateDialogOpen: false });
   },
 
   openCreateCategory(): void {
@@ -186,62 +179,61 @@ export const partitionUiActions = {
     usePartitionUiStore.setState({ deleteCategoryId: null });
   },
 
-  /** 读取全局模板；并发调用复用同一个 Promise。失败时保留内置默认模板兜底。 */
-  loadTemplates(force = false): Promise<ChecklistTemplate[] | null> {
+  /**
+   * 读取品类配置（类别 kindId / 预设清单 / strict-loose）。
+   * 并发调用复用同一个 Promise；切换回工作台时用 force 拿 P4c 设置页改过的最新值。
+   */
+  loadKinds(force = false): Promise<KindConfig[] | null> {
     const state = usePartitionUiStore.getState();
-    if (!force && state.templatesStatus === 'ready' && state.templates) {
-      return Promise.resolve(state.templates);
+    if (!force && state.kindsStatus === 'ready' && state.kinds) {
+      return Promise.resolve(state.kinds);
     }
-    if (templatesPromise) return templatesPromise;
-    usePartitionUiStore.setState({ templatesStatus: 'loading', templatesError: null });
-    templatesPromise = (async () => {
+    if (kindsPromise) return kindsPromise;
+    usePartitionUiStore.setState({ kindsStatus: 'loading', kindsError: null });
+    kindsPromise = (async () => {
       try {
-        const templates = unwrap(await getQws().templates.getAll());
+        const kinds = unwrap(await requireKindsApi(getQws()).list());
         usePartitionUiStore.setState({
-          templates,
-          templatesStatus: 'ready',
-          templatesError: null,
+          kinds,
+          kindsStatus: 'ready',
+          kindsError: null,
         });
-        return templates;
+        return kinds;
       } catch (error) {
         usePartitionUiStore.setState({
-          templatesStatus: 'error',
-          templatesError: errorMessage(error),
+          kindsStatus: 'error',
+          kindsError: errorMessage(error),
         });
         return null;
       } finally {
-        templatesPromise = null;
+        kindsPromise = null;
       }
     })();
-    return templatesPromise;
-  },
-
-  /** 保存两套模板（写回 模板/服装.json、模板/动作.json）；已建类别不受影响。 */
-  async saveTemplates(next: ChecklistTemplate[]): Promise<{ ok: boolean; error?: string }> {
-    try {
-      const saved: ChecklistTemplate[] = [];
-      for (const template of next) {
-        saved.push(unwrap(await getQws().templates.save(template)));
-      }
-      usePartitionUiStore.setState({
-        templates: saved,
-        templatesStatus: 'ready',
-        templatesError: null,
-      });
-      return { ok: true };
-    } catch (error) {
-      usePartitionUiStore.setState({
-        templatesStatus: 'error',
-        templatesError: errorMessage(error),
-      });
-      return { ok: false, error: errorMessage(error) };
-    }
-  },
-
-  templateFor(kind: CategoryKind): ChecklistTemplate {
-    return findTemplate(usePartitionUiStore.getState().templates, kind);
+    return kindsPromise;
   },
 };
+
+/* 当前收藏品的品类配置；kinds 未加载时对内置品类可同步兜底，自定义品类返回 null。 */
+export interface CurrentKind {
+  kindId: string;
+  kind: KindConfig | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export function useCurrentKind(): CurrentKind {
+  const meta = useCharacterMeta();
+  const kinds = usePartitionUiStore((state) => state.kinds);
+  const status = usePartitionUiStore((state) => state.kindsStatus);
+  const error = usePartitionUiStore((state) => state.kindsError);
+  const kindId = meta?.kindId?.trim() || 'character';
+  return {
+    kindId,
+    kind: resolveKindConfig(kinds, kindId),
+    loading: status === 'loading' || (status === 'idle' && kinds === null),
+    error,
+  };
+}
 
 /* 离开划分态时取消未完成的绘制工具（R7）；元素选择保留。 */
 useWorkspaceModeStore.subscribe((state, previous) => {

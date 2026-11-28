@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
-import { CATEGORY_KIND_LABELS, ELEMENT_TYPE_LABELS } from '../../../shared/constants';
+import { ELEMENT_TYPE_LABELS } from '../../../shared/constants';
 import type { Container } from '../../../shared/types';
 import { useCharacterDoc } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
@@ -17,12 +17,12 @@ import {
   updateContainer,
 } from './partitionCommands';
 import {
-  CATEGORY_KIND_ORDER,
   effectiveCategoryId,
   elementLabel,
+  groupCategoriesByPreset,
   validateContainerTitle,
 } from './partitionLogic';
-import { partitionUiActions } from './partitionStore';
+import { partitionUiActions, useCurrentKind } from './partitionStore';
 import {
   ColorPalette,
   CommitInput,
@@ -33,8 +33,10 @@ import './partition.css';
 
 export function ContainerInspector({ container }: { container: Container }) {
   const doc = useCharacterDoc();
+  const { kind } = useCurrentKind();
   const selectedElementIds = useSelectionStore((state) => state.elementIds);
   const effectiveCategory = doc ? effectiveCategoryId(doc, container) : null;
+  const categoryGroups = doc ? groupCategoriesByPreset(doc, kind) : [];
   const [categoryValue, setCategoryValue] = useState(effectiveCategory ?? '');
 
   useEffect(() => {
@@ -82,20 +84,18 @@ export function ContainerInspector({ container }: { container: Container }) {
           onChange={(event) => changeCategory(event.target.value)}
         >
           <option value="">未分类</option>
-          {CATEGORY_KIND_ORDER.map((kind) => {
-            const categories = doc?.categories.filter((category) => category.kind === kind) ?? [];
-            if (categories.length === 0) return null;
-            return (
-              <optgroup key={kind} label={CATEGORY_KIND_LABELS[kind]}>
-                {categories.map((category) => (
+          {categoryGroups.map((group) =>
+            group.categories.length === 0 ? null : (
+              <optgroup key={group.kindId} label={group.name}>
+                {group.categories.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
                     {category.disabled ? '（停用）' : ''}
                   </option>
                 ))}
               </optgroup>
-            );
-          })}
+            ),
+          )}
         </Select>
       </Field>
 

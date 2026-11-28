@@ -7,7 +7,7 @@
  * - 关联、顺序、清单重排的规则与 01 §6/§7 对齐，单测直接覆盖。
  */
 
-import { CONTAINER_COLOR_COUNT } from '../../../shared/constants';
+import { CATEGORY_KIND_LABELS, CONTAINER_COLOR_COUNT } from '../../../shared/constants';
 import {
   checklistProgress,
   elementCenter,
@@ -19,20 +19,25 @@ import {
   sortContainers,
 } from '../../../shared/domain';
 import { createId } from '../../../shared/ids';
-import { checklistFromTemplate, defaultTemplate } from '../../../shared/templates';
+import {
+  categoryKindId,
+  createBuiltinKinds,
+  defaultKindName,
+  legacyCategoryKind,
+} from '../../../shared/kinds';
 import type {
   Bounds,
   CanvasDoc,
   Category,
-  CategoryKind,
+  CategoryPreset,
   ChecklistItem,
   ChecklistProgress,
-  ChecklistTemplate,
   Container,
   ContainerShape,
+  KindConfig,
+  KindStructure,
   Point,
   RectShape,
-  TemplateItem,
 } from '../../../shared/types';
 
 /** 新建容器时允许的最小边长（画布单位，01 §6.3 / 任务书 R3）。 */
@@ -41,8 +46,6 @@ export const MIN_CONTAINER_SIZE = 16;
 export const MIN_POLYGON_POINTS = 3;
 /** 「未分类」在树 / 检查器里的本地哨兵值；永远不会写进 categoryId。 */
 export const UNCATEGORIZED_KEY = '__uncategorized__';
-
-export const CATEGORY_KIND_ORDER: CategoryKind[] = ['outfit', 'action'];
 
 /* ------------------------------------------------------------------ */
 /* 类型                                                                */
@@ -54,19 +57,38 @@ export interface CategoryTreeNode {
   progress: ChecklistProgress;
 }
 
+/** 树里的预设类别分组；character 两组，其他品类通常一组。 */
+export interface CategoryPresetGroup {
+  kindId: string;
+  name: string;
+  preset: CategoryPreset | null;
+  categories: Category[];
+}
+
+export interface CategoryGroupNode extends CategoryPresetGroup {
+  nodes: CategoryTreeNode[];
+}
+
 export interface PartitionTreeModel {
-  outfit: CategoryTreeNode[];
-  action: CategoryTreeNode[];
+  kindId: string | null;
+  kindName: string | null;
+  structure: KindStructure | null;
+  /** 按品类预设顺序分组；空预设组也保留，未知 kindId 追加在最后。 */
+  groups: CategoryGroupNode[];
+  categoryCount: number;
   /** 未绑类别（含孤儿 categoryId）的容器，按组内顺序。 */
   uncategorized: Container[];
   /** 只被「未归类容器」关联、没有被任何归类容器关联的元素数（A 口径下不算未归档）。 */
   uncategorizedOnlyElementCount: number;
-  categoryById: Map<string, Category>;
 }
 
 export type NameValidation = { ok: true; name: string } | { ok: false; error: string };
 
 export type TitleValidation = { ok: true; title: string } | { ok: false; error: string };
+
+export type PresetValidation =
+  | { ok: true; preset: CategoryPreset }
+  | { ok: false; error: string };
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -159,8 +181,184 @@ function requireContainer(doc: CanvasDoc, containerId: string): Container {
 }
 
 /* ------------------------------------------------------------------ */
+/* 品类与预设（06 §3–§5、P0c）                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 当前收藏品的品类配置：优先用已加载的品类列表，缺失时退回内置五类。
+ * 自定义品类在列表缺失时返回 null，避免用错误的预设去改写数据。
+ */
+export function resolveKindConfig(
+  kinds: readonly KindConfig[] | null | undefined,
+  kindId: string | null | undefined,
+): KindConfig | null {
+  const target = (kindId ?? 'character').trim() || 'character';
+  const loaded = kinds?.find((kind) => kind.id === target);
+  if (loaded) return loaded;
+  return createBuiltinKinds().find((kind) => kind.id === target) ?? null;
+}
+
+export function kindDisplayName(
+  kind: KindConfig | null,
+  kindId?: string | null,
+): string {
+  return kind?.name ?? defaultKindName(kindId ?? null);
+}
+
+export function kindStructure(kind: KindConfig | null): KindStructure {
+  return kind?.structure ?? 'loose';
+}
+
+export function categoryPresetOf(
+  kind: KindConfig | null,
+  category: Pick<Category, 'kind' | 'kindId'>,
+): CategoryPreset | undefined {
+  if (!kind) return undefined;
+  const presetId = categoryKindId(category);
+  return kind.categoryPresets.find((preset) => preset.id === presetId);
+}
+
+/** 类别类型显示名：读当前品类的预设名；配置缺失时退回旧 outfit/action 文案。 */
+export function categoryPresetName(
+  kind: KindConfig | null,
+  category: Pick<Category, 'kind' | 'kindId'>,
+): string {
+  const preset = categoryPresetOf(kind, category);
+  if (preset) return preset.name;
+  const presetId = categoryKindId(category);
+  if (presetId === 'outfit' || presetId === 'action') return CATEGORY_KIND_LABELS[presetId];
+  return presetId || '类别';
+}
+
+export function validateCategoryPreset(
+  kind: KindConfig | null,
+  presetId: string,
+): PresetValidation {
+  if (!kind) return { ok: false, error: '品类配置尚未加载，请稍后再试' };
+  const preset = kind.categoryPresets.find((item) => item.id === presetId);
+  if (!preset) {
+    return {
+      ok: false,
+      error: `类别预设不属于当前品类（可用：${kind.categoryPresets
+        .map((item) => item.id)
+        .join(' / ')}）`,
+    };
+  }
+  return { ok: true, preset };
+}
+
+/** 按预设分组（保持预设顺序）；未知 kindId 兜底追加，不崩（任务书 R5）。 */
+export function groupCategoriesByPreset(
+  doc: Pick<CanvasDoc, 'categories'>,
+  kind: KindConfig | null,
+): CategoryPresetGroup[] {
+  const groups: CategoryPresetGroup[] = [];
+  const groupById = new Map<string, CategoryPresetGroup>();
+  if (kind) {
+    for (const preset of kind.categoryPresets) {
+      const group: CategoryPresetGroup = {
+        kindId: preset.id,
+        name: preset.name,
+        preset,
+        categories: [],
+      };
+      groups.push(group);
+      groupById.set(preset.id, group);
+    }
+  }
+  for (const category of sortCategories(doc.categories)) {
+    const presetId = categoryKindId(category);
+    let group = groupById.get(presetId);
+    if (!group) {
+      group = {
+        kindId: presetId,
+        name: categoryPresetName(kind, category),
+        preset: categoryPresetOf(kind, category) ?? null,
+        categories: [],
+      };
+      groupById.set(presetId, group);
+      groups.push(group);
+    }
+    group.categories.push(category);
+  }
+  return groups;
+}
+
+/** 新建类别默认名：预设名，已被占用则追加 2、3…（同收藏品下查重）。 */
+export function suggestCategoryName(
+  presetName: string,
+  categories: readonly Category[],
+): string {
+  const base = presetName.trim() || '新类别';
+  const taken = new Set(categories.map((category) => categoryNameKey(category.name)));
+  if (!taken.has(categoryNameKey(base))) return base;
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${base} ${index}`;
+    if (!taken.has(categoryNameKey(candidate))) return candidate;
+  }
+  return `${base} ${Date.now()}`;
+}
+
+/** 把预设的字符串清单复制成独立清单项（之后互不影响）。 */
+export function checklistFromPreset(preset: CategoryPreset): ChecklistItem[] {
+  return preset.checklist.map((name, index) => ({
+    id: createId(),
+    name: name.trim(),
+    checked: false,
+    note: '',
+    order: index + 1,
+  }));
+}
+
+/**
+ * 旧数据兼容（R5）：缺 kindId 时按旧 kind 推断，推断值不在当前品类预设里则用第一个预设；
+ * 同时把旧 kind 占位写成合法值。只补字段，不改名称 / 清单 / 顺序 / 停用。
+ */
+export function ensureCategoryKindIds(doc: CanvasDoc, kind: KindConfig | null): boolean {
+  if (!kind || kind.categoryPresets.length === 0) return false;
+  const validIds = new Set(kind.categoryPresets.map((preset) => preset.id));
+  const fallback = kind.categoryPresets[0].id;
+  let changed = false;
+  for (const category of doc.categories) {
+    const inferred = category.kindId ?? category.kind;
+    const next = validIds.has(inferred) ? inferred : fallback;
+    if (category.kindId !== next) {
+      category.kindId = next;
+      changed = true;
+    }
+    const legacy = legacyCategoryKind(kind.id, next);
+    if (category.kind !== legacy) {
+      category.kind = legacy;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** strict 至少保留 1 个类别；loose 可删到 0（R3，structure 从配置读）。 */
+export function categoryDeleteBlockReason(
+  doc: Pick<CanvasDoc, 'categories'>,
+  kind: KindConfig | null,
+  categoryId: string,
+): string | null {
+  if (!doc.categories.some((category) => category.id === categoryId)) {
+    return '类别不存在（可能已被删除）';
+  }
+  if (!kind) return null;
+  if (kind.structure === 'strict' && doc.categories.length <= 1) {
+    return `「${kind.name}」至少保留 1 个类别，最后一个类别不能删除`;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
 /* 名称校验                                                            */
 /* ------------------------------------------------------------------ */
+
+/** 与主进程（P0c validate）对齐的类别名归一：NFKC + trim + 小写。 */
+function categoryNameKey(name: string): string {
+  return name.normalize('NFKC').trim().toLowerCase();
+}
 
 export function validateCategoryName(
   categories: readonly Category[],
@@ -169,10 +367,11 @@ export function validateCategoryName(
 ): NameValidation {
   const name = raw.trim();
   if (!name) return { ok: false, error: '名称不能为空' };
+  const key = categoryNameKey(name);
   const duplicate = categories.some(
-    (category) => category.id !== excludeId && plainNamesEqual(category.name, name),
+    (category) => category.id !== excludeId && categoryNameKey(category.name) === key,
   );
-  if (duplicate) return { ok: false, error: '同一角色下已有同名类别' };
+  if (duplicate) return { ok: false, error: '同一收藏品下已有同名类别' };
   return { ok: true, name };
 }
 
@@ -430,8 +629,7 @@ export function containerAtPoint(
 /* 派生数据                                                            */
 /* ------------------------------------------------------------------ */
 
-export function buildPartitionTree(doc: CanvasDoc): PartitionTreeModel {
-  const categoryById = new Map(doc.categories.map((category) => [category.id, category]));
+export function buildPartitionTree(doc: CanvasDoc, kind: KindConfig | null = null): PartitionTreeModel {
   const ordered = sortCategories(doc.categories);
   const toNode = (category: Category): CategoryTreeNode => ({
     category,
@@ -453,12 +651,19 @@ export function buildPartitionTree(doc: CanvasDoc): PartitionTreeModel {
     (elementId) => !categorizedElementIds.has(elementId),
   ).length;
 
+  const groups = groupCategoriesByPreset(doc, kind).map((group) => ({
+    ...group,
+    nodes: group.categories.map(toNode),
+  }));
+
   return {
-    outfit: ordered.filter((category) => category.kind === 'outfit').map(toNode),
-    action: ordered.filter((category) => category.kind === 'action').map(toNode),
+    kindId: kind?.id ?? null,
+    kindName: kind?.name ?? null,
+    structure: kind?.structure ?? null,
+    groups,
+    categoryCount: ordered.length,
     uncategorized,
     uncategorizedOnlyElementCount,
-    categoryById,
   };
 }
 
@@ -507,23 +712,27 @@ export function uncategorizedContainerCount(doc: CanvasDoc): number {
 /* ------------------------------------------------------------------ */
 
 export interface CreateCategoryInput {
-  kind: CategoryKind;
+  /** 当前收藏品的品类配置；预设 id 必须属于它（R1、P0c）。 */
+  kind: KindConfig;
+  presetId: string;
   name: string;
   typeLabel?: string | null;
   aliases?: string[];
   sourceNote?: string;
   note?: string;
-  /** 新建时复制的全局模板；缺省用内置默认模板。 */
-  template?: ChecklistTemplate;
 }
 
+/** 新建类别：kindId 取预设 id；清单复制预设「当时」的内容（可为空）。 */
 export function createCategoryInDoc(doc: CanvasDoc, input: CreateCategoryInput): Category {
   const validation = validateCategoryName(doc.categories, input.name);
   if (!validation.ok) throw new Error(validation.error);
-  const template = input.template ?? defaultTemplate(input.kind);
+  const presetValidation = validateCategoryPreset(input.kind, input.presetId);
+  if (!presetValidation.ok) throw new Error(presetValidation.error);
+  const preset = presetValidation.preset;
   const category: Category = {
     id: createId(),
-    kind: input.kind,
+    kind: legacyCategoryKind(input.kind.id, preset.id),
+    kindId: preset.id,
     name: validation.name,
     typeLabel: input.typeLabel?.trim() ? input.typeLabel.trim() : null,
     aliases: (input.aliases ?? []).map((alias) => alias.trim()).filter(Boolean),
@@ -531,7 +740,7 @@ export function createCategoryInDoc(doc: CanvasDoc, input: CreateCategoryInput):
     note: input.note ?? '',
     order: nextCategoryOrder(doc.categories),
     disabled: false,
-    checklist: checklistFromTemplate(template),
+    checklist: checklistFromPreset(preset),
   };
   doc.categories.push(category);
   return category;
@@ -576,9 +785,9 @@ export function deleteCategoryInDoc(
 }
 
 /**
- * 类别在同类组内拖拽排序（R16：不允许跨类型）。
- * 实现：把全局章序归一后，同 kind 的类别重排，重新填回它们原本占用的全局槽位；
- * 其他 kind 的章序不受影响（A 口径）。
+ * 类别在预设组内拖拽排序（R16：不允许跨预设）。
+ * 实现：把全局章序归一后，同预设的类别重排，重新填回它们原本占用的全局槽位；
+ * 其他预设的章序不受影响（A 口径）。
  */
 export function moveCategoryInDoc(
   doc: CanvasDoc,
@@ -587,14 +796,19 @@ export function moveCategoryInDoc(
   position: DropPosition,
 ): void {
   const dragged = requireCategory(doc, categoryId);
+  const draggedPreset = categoryKindId(dragged);
   if (targetCategoryId !== null) {
     const target = requireCategory(doc, targetCategoryId);
-    if (target.kind !== dragged.kind) throw new Error('类别不能在服装套与动作条目之间拖动');
+    if (categoryKindId(target) !== draggedPreset) {
+      throw new Error('类别不能跨预设拖动');
+    }
   }
   renumberCategories(doc);
-  const sameKind = sortCategories(doc.categories.filter((category) => category.kind === dragged.kind));
-  const slots = sameKind.map((category) => category.order);
-  const without = sameKind.filter((category) => category.id !== categoryId);
+  const samePreset = sortCategories(
+    doc.categories.filter((category) => categoryKindId(category) === draggedPreset),
+  );
+  const slots = samePreset.map((category) => category.order);
+  const without = samePreset.filter((category) => category.id !== categoryId);
   let index = targetCategoryId
     ? without.findIndex((category) => category.id === targetCategoryId)
     : without.length;
@@ -881,38 +1095,6 @@ export function moveChecklistItemInDoc(
   without.forEach((item, itemIndex) => {
     item.order = itemIndex + 1;
   });
-}
-
-/* ------------------------------------------------------------------ */
-/* 模板                                                                */
-/* ------------------------------------------------------------------ */
-
-export type TemplateValidation =
-  | { ok: true; template: ChecklistTemplate }
-  | { ok: false; error: string };
-
-/** 保存前的模板清洗：至少 1 项、名称不能空；order 按界面顺序重排。 */
-export function prepareTemplateForSave(
-  kind: CategoryKind,
-  items: readonly TemplateItem[],
-): TemplateValidation {
-  const names = items.map((item) => item.name.trim());
-  if (names.length === 0) return { ok: false, error: '模板至少保留 1 项' };
-  if (names.some((name) => !name)) return { ok: false, error: '清单项名称不能为空' };
-  return {
-    ok: true,
-    template: {
-      kind,
-      items: names.map((name, index) => ({ name, order: index + 1 })),
-    },
-  };
-}
-
-export function findTemplate(
-  templates: readonly ChecklistTemplate[] | null | undefined,
-  kind: CategoryKind,
-): ChecklistTemplate {
-  return templates?.find((template) => template.kind === kind) ?? defaultTemplate(kind);
 }
 
 /* ------------------------------------------------------------------ */

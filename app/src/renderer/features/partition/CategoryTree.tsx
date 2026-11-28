@@ -1,8 +1,8 @@
 /**
- * 划分态左结构树（P2）：服装套 / 动作条目 / 未分类三组，
- * 类别与容器的选中、右键菜单、组内拖拽排序与跨组移动（R2、R16、R17）。
+ * 划分态左结构树（P2c）：按品类 categoryPresets 动态分组（character 服装套/动作条目，
+ * 其他品类通常一组）+ 未分类组；类别与容器的选中、右键、预设组内拖拽与跨组移动（R2/R16/R17）。
  *
- * - 类别顺序 = 全局章序，但拖拽只允许在同类型组内（R16）；
+ * - 类别顺序 = 全局章序，但拖拽只允许在同一预设组内（R16）；
  * - 容器可拖到别的类别或未分类，落点标题查重失败时命令层拒绝并提示；
  * - `?category` / `?container` 与 URL 中途变化都会选中、展开、滚动到可见，不写数据。
  */
@@ -17,7 +17,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
 } from 'react';
-import { useSearchParams, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
@@ -27,7 +27,8 @@ import {
   Plus,
 } from 'lucide-react';
 
-import { CATEGORY_KIND_LABELS, CONTAINER_COLORS } from '../../../shared/constants';
+import { CONTAINER_COLORS } from '../../../shared/constants';
+import { categoryKindId } from '../../../shared/kinds';
 import type { Container } from '../../../shared/types';
 import { useCharacterDoc, useCharacterStore } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
@@ -44,7 +45,6 @@ import {
 } from './partitionCommands';
 import {
   buildPartitionTree,
-  CATEGORY_KIND_ORDER,
   effectiveCategoryId,
   UNCATEGORIZED_KEY,
   validateCategoryName,
@@ -52,11 +52,10 @@ import {
   type CategoryTreeNode,
   type DropPosition,
 } from './partitionLogic';
-import { partitionUiActions, usePartitionUiStore } from './partitionStore';
+import { partitionUiActions, useCurrentKind, usePartitionUiStore } from './partitionStore';
 import { usePartitionSelectionSync } from './partitionSync';
 import { CreateCategoryDialog } from './CreateCategoryDialog';
 import { DeleteCategoryDialog } from './DeleteCategoryDialog';
-import { TemplateEditorDialog } from './TemplateEditorDialog';
 import './partition.css';
 
 type DragItem = { kind: 'category' | 'container'; id: string };
@@ -90,6 +89,8 @@ export function CategoryTree() {
   const selectedCategoryId = usePartitionUiStore((state) => state.selectedCategoryId);
   const collapsedCategoryIds = usePartitionUiStore((state) => state.collapsedCategoryIds);
   const uncategorizedCollapsed = usePartitionUiStore((state) => state.uncategorizedCollapsed);
+  const navigate = useNavigate();
+  const { kind, loading: kindsLoading, error: kindsError } = useCurrentKind();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const categoryParam = searchParams.get('category');
@@ -105,12 +106,15 @@ export function CategoryTree() {
 
   usePartitionSelectionSync();
 
-  const tree = useMemo(() => (doc ? buildPartitionTree(doc) : null), [doc]);
+  const tree = useMemo(
+    () => (doc ? buildPartitionTree(doc, kind) : null),
+    [doc, kind],
+  );
   const selectedContainerSet = useMemo(() => new Set(containerIds), [containerIds]);
 
-  /* 模板：结构树 / 检查器共用；失败时命令层退回内置默认模板。 */
+  /* 品类配置：进入工作台时强制刷新一次，P4c 设置页改完预设返回能拿到最新值。 */
   useEffect(() => {
-    void partitionUiActions.loadTemplates();
+    void partitionUiActions.loadKinds(true);
   }, []);
 
   /* 切角色：清空本模块的 UI 选择（P0 已清元素 / 容器选择）。 */
@@ -255,7 +259,7 @@ export function CategoryTree() {
     if (!dragged) return;
     if (dragged.kind === 'category') {
       const draggedCategory = doc?.categories.find((category) => category.id === dragged.id);
-      if (!draggedCategory || draggedCategory.kind !== node.category.kind) return;
+      if (!draggedCategory || categoryKindId(draggedCategory) !== categoryKindId(node.category)) return;
       if (dragged.id === node.category.id) return;
       event.preventDefault();
       event.stopPropagation();
@@ -351,9 +355,9 @@ export function CategoryTree() {
         onSelect: () => toggleCategoryDisabled(category.id),
       },
       {
-        id: 'edit-template',
-        label: '编辑模板',
-        onSelect: () => partitionUiActions.openTemplateEditor(),
+        id: 'edit-kind-presets',
+        label: '编辑品类预设（设置）',
+        onSelect: () => navigate('/settings'),
       },
       { id: 'separator', separator: true },
       {
@@ -616,7 +620,7 @@ export function CategoryTree() {
       <div className="qws-tree__header">
         <span className="qws-tree__header-title">结构</span>
         <span className="qws-tree__header-count">
-          {tree.outfit.length + tree.action.length} 类 · {doc.containers.length} 容器
+          {tree.categoryCount} 类 · {doc.containers.length} 容器
         </span>
         <IconButton
           label={allCollapsed ? '展开全部类别' : '折叠全部类别'}
@@ -631,6 +635,12 @@ export function CategoryTree() {
         </IconButton>
       </div>
 
+      {kindsError && (
+        <div className="qws-tree__warning" role="status">
+          品类配置读取失败，正在使用缓存或内置兜底：{kindsError}
+        </div>
+      )}
+
       <div
         className="qws-tree__body"
         onDragLeave={(event) => {
@@ -638,24 +648,26 @@ export function CategoryTree() {
           setDropTarget(null);
         }}
       >
-        {CATEGORY_KIND_ORDER.map((kind) => {
-          const nodes = kind === 'outfit' ? tree.outfit : tree.action;
-          return (
-            <section className="qws-tree__group" key={kind}>
-              <div className="qws-tree__group-title">
-                <span>{CATEGORY_KIND_LABELS[kind]}</span>
-                <span className="qws-tree__group-count">{nodes.length}</span>
+        {tree.groups.map((group) => (
+          <section className="qws-tree__group" key={group.kindId}>
+            <div className="qws-tree__group-title">
+              <span>{group.name}</span>
+              <span className="qws-tree__group-count">{group.nodes.length}</span>
+            </div>
+            {group.nodes.length === 0 ? (
+              <div className="qws-tree__group-empty">
+                {kindsLoading ? '正在读取品类配置…' : `还没有${group.name}类别`}
               </div>
-              {nodes.length === 0 ? (
-                <div className="qws-tree__group-empty">
-                  还没有{CATEGORY_KIND_LABELS[kind]}类别
-                </div>
-              ) : (
-                nodes.map(renderCategory)
-              )}
-            </section>
-          );
-        })}
+            ) : (
+              group.nodes.map(renderCategory)
+            )}
+          </section>
+        ))}
+        {tree.groups.length === 0 && (
+          <div className="qws-tree__group-empty">
+            {kindsLoading ? '正在读取品类配置…' : '还没有类别，先新建一个'}
+          </div>
+        )}
 
         {tree.uncategorized.length > 0 && (
           <section className="qws-tree__group qws-tree__group--uncategorized">
@@ -705,7 +717,6 @@ export function CategoryTree() {
 
       <CreateCategoryDialog />
       <DeleteCategoryDialog />
-      <TemplateEditorDialog />
     </div>
   );
 }

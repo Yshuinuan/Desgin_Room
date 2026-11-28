@@ -1,6 +1,6 @@
 /**
- * 划分态右检查器（P2，R12）：元素 / 容器 / 类别三态 + 什么都没选时的角色概览。
- * 清单只长在类别检查器里；模板弹层由结构树统一挂载。
+ * 划分态右检查器（P2c）：元素 / 容器 / 类别三态 + 什么都没选时的收藏品概览。
+ * 清单只长在类别检查器里；品类预设编辑入口跳设置页（P4c）。
  */
 
 import { useMemo } from 'react';
@@ -17,29 +17,34 @@ import { ContainerInspector } from './ContainerInspector';
 import { ElementInspector } from './ElementInspector';
 import {
   buildPartitionTree,
+  kindDisplayName,
+  kindStructure,
   uncategorizedContainerCount,
   UNCATEGORIZED_KEY,
 } from './partitionLogic';
-import { usePartitionUiStore } from './partitionStore';
+import { useCurrentKind, usePartitionUiStore } from './partitionStore';
 import { ProgressBar, Row, Section } from './partitionUi';
 import './partition.css';
 
 function Overview({ doc }: { doc: NonNullable<ReturnType<typeof useCharacterDoc>> }) {
   const meta = useCharacterMeta();
-  const tree = useMemo(() => buildPartitionTree(doc), [doc]);
-  const outfitCount = doc.categories.filter((category) => category.kind === 'outfit').length;
-  const actionCount = doc.categories.filter((category) => category.kind === 'action').length;
+  const { kind } = useCurrentKind();
+  const tree = useMemo(() => buildPartitionTree(doc, kind), [doc, kind]);
   const disabledCount = doc.categories.filter((category) => category.disabled).length;
   const progress = characterProgress(doc.categories);
   const unarchived = unarchivedElements(doc).length;
   const uncategorizedContainers = uncategorizedContainerCount(doc);
+  const structure = kindStructure(kind);
+  const kindName = kindDisplayName(kind, meta?.kindId);
 
   return (
     <div className="qws-partition-inspector">
       <div className="qws-partition-inspector__head qws-partition-inspector__head--overview">
         <div>
-          <div className="qws-partition-inspector__title">{meta?.name ?? '角色概览'}</div>
-          <div className="qws-partition-inspector__subtitle">{meta?.source.trim() || '原创'}</div>
+          <div className="qws-partition-inspector__title">{meta?.name ?? '收藏品概览'}</div>
+          <div className="qws-partition-inspector__subtitle">
+            {kindName} · {meta?.source.trim() || '原创'}
+          </div>
         </div>
       </div>
 
@@ -48,9 +53,17 @@ function Overview({ doc }: { doc: NonNullable<ReturnType<typeof useCharacterDoc>
       </div>
 
       <Section title="类别">
-        <Row label="服装套">{outfitCount} 套</Row>
-        <Row label="动作条目">{actionCount} 个</Row>
+        <Row label="品类">{kindName}</Row>
+        <Row label="类别总数">{doc.categories.length} 个</Row>
+        {tree.groups.map((group) => (
+          <Row key={group.kindId} label={group.name}>
+            {group.nodes.length} 个
+          </Row>
+        ))}
         <Row label="停用">{disabledCount} 个</Row>
+        <p className="qws-partition-hint">
+          当前品类结构：{structure === 'strict' ? 'strict（至少保留 1 个类别）' : 'loose（可删到 0 个）'}。
+        </p>
       </Section>
 
       <Section title="拆解进度" extra={`${progress}%`}>

@@ -1294,73 +1294,15 @@
   line-height: 1.5;
 }
 
-.qws-partition-tabs {
-  display: flex;
-  gap: var(--qws-space-1);
-  border-bottom: 1px solid var(--qws-color-border);
-}
 
-.qws-partition-tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 var(--qws-space-3);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--qws-color-text-2);
-  font-size: var(--qws-font-13);
-}
-
-.qws-partition-tab:hover {
-  background: var(--qws-color-surface-3);
-}
-
-.qws-partition-tab.is-active {
-  border-bottom-color: var(--qws-color-accent);
-  color: var(--qws-color-accent-strong);
-}
-
-.qws-partition-tab__count {
-  padding: 0 4px;
-  border-radius: var(--qws-radius-sm);
-  background: var(--qws-color-surface-3);
-  color: var(--qws-color-text-3);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.qws-partition-template {
-  display: flex;
-  flex-direction: column;
-  gap: var(--qws-space-4);
-}
-
-.qws-partition-template__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--qws-space-1);
-  max-height: 320px;
-  overflow: auto;
-}
-
-.qws-partition-template__row {
-  display: flex;
-  align-items: center;
-  gap: var(--qws-space-1);
-}
-
-.qws-partition-template__order {
+/* 品类配置读取失败的兜底提示 */
+.qws-tree__warning {
   flex: none;
-  width: 20px;
-  color: var(--qws-color-text-3);
-  font-size: var(--qws-font-11);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.qws-partition-template__add {
-  display: flex;
-  gap: var(--qws-space-2);
+  padding: var(--qws-space-1) var(--qws-space-3);
+  border-bottom: 1px solid var(--qws-color-border);
+  background: var(--qws-color-danger-ghost);
+  color: var(--qws-color-danger);
+  font-size: 10px;
+  line-height: 1.4;
+  word-break: break-all;
 }

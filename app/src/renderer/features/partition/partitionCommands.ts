@@ -6,14 +6,14 @@
  * - 删除容器 / 类别先确认并显示影响数量（R11）。
  */
 
-import { CATEGORY_KIND_LABELS } from '../../../shared/constants';
-import type { CanvasDoc, CategoryKind, ContainerShape, Point } from '../../../shared/types';
+import type { CanvasDoc, ContainerShape, KindConfig, Point } from '../../../shared/types';
 import { characterActions, useCharacterStore } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
 import { confirm, toast } from '../../stores/uiStore';
 import {
   addChecklistItemInDoc,
   associateElementsInDoc,
+  categoryDeleteBlockReason,
   categoryDeleteImpact,
   createCategoryInDoc,
   createContainerInDoc,
@@ -21,19 +21,21 @@ import {
   deleteChecklistItemInDoc,
   deleteContainerInDoc,
   effectiveCategoryId,
-  findTemplate,
+  ensureCategoryKindIds,
   moveCategoryInDoc,
   moveChecklistItemInDoc,
   moveContainerInDoc,
   moveContainerToCategoryInDoc,
   refillContainerInDoc,
   removeAssociationInDoc,
+  resolveKindConfig,
   setElementAssociationInDoc,
   updateCategoryInDoc,
   updateChecklistItemInDoc,
   updateContainerInDoc,
   updateContainerShapeInDoc,
   validateCategoryName,
+  validateCategoryPreset,
   validateContainerTitle,
   containerDeleteImpact,
   UNCATEGORIZED_KEY,
@@ -49,6 +51,12 @@ function currentDoc(): CanvasDoc | null {
   return state.doc;
 }
 
+/** 当前收藏品的品类配置；未加载完时内置品类可同步兜底，自定义品类返回 null。 */
+function currentKindConfig(): KindConfig | null {
+  const meta = useCharacterStore.getState().meta;
+  return resolveKindConfig(usePartitionUiStore.getState().kinds, meta?.kindId);
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -56,8 +64,13 @@ function messageOf(error: unknown): string {
 /** 执行一次可撤销修改；mutator 抛错时 store 不会被改，提示后返回错误。 */
 function commitDoc(mutator: (draft: CanvasDoc) => void, fallbackMessage = '操作失败'): string | null {
   if (!currentDoc()) return '角色尚未加载完成';
+  const kind = currentKindConfig();
   try {
-    characterActions.commit(mutator);
+    characterActions.commit((draft) => {
+      // R5：任何保存前都把旧类别的 kindId 补齐（只补字段，不动名称/清单/顺序）。
+      ensureCategoryKindIds(draft, kind);
+      mutator(draft);
+    });
     return null;
   } catch (error) {
     const message = messageOf(error) || fallbackMessage;
@@ -88,9 +101,9 @@ export interface CreateCategoryResult {
 /** 重命名结果只暴露成功/错误，具体名称类型由逻辑层保证。 */
 export type RenameResult = { ok: true } | { ok: false; error: string };
 
-/** 新建类别：校验名称 → 复制当前全局模板 → 追加章序 → 选中。 */
+/** 新建类别：刷新品类预设 → 校验 kindId/名称 → 复制预设清单 → 追加章序 → 选中。 */
 export async function createCategory(input: {
-  kind: CategoryKind;
+  presetId: string;
   name: string;
   typeLabel?: string | null;
 }): Promise<CreateCategoryResult> {
@@ -99,18 +112,20 @@ export async function createCategory(input: {
   const validation = validateCategoryName(doc.categories, input.name);
   if (!validation.ok) return { ok: false, error: validation.error };
 
-  if (!usePartitionUiStore.getState().templates) {
-    await partitionUiActions.loadTemplates();
-  }
-  const template = findTemplate(usePartitionUiStore.getState().templates, input.kind);
+  // 「复制当时预设」：设置页可能刚改过清单，创建前强制读一次最新品类配置。
+  await partitionUiActions.loadKinds(true);
+  const kind = currentKindConfig();
+  if (!kind) return { ok: false, error: '品类配置尚未加载，请稍后再试' };
+  const presetValidation = validateCategoryPreset(kind, input.presetId);
+  if (!presetValidation.ok) return { ok: false, error: presetValidation.error };
 
   let createdId: string | null = null;
   const error = commitDoc((draft) => {
     const category = createCategoryInDoc(draft, {
-      kind: input.kind,
+      kind,
+      presetId: input.presetId,
       name: validation.name,
       typeLabel: input.typeLabel ?? null,
-      template,
     });
     createdId = category.id;
   });
@@ -119,7 +134,10 @@ export async function createCategory(input: {
 
   partitionUiActions.selectCategory(createdId);
   partitionUiActions.expandCategory(createdId);
-  toast(`已创建${CATEGORY_KIND_LABELS[input.kind]}「${validation.name}」`, 'success');
+  toast(
+    `已创建「${presetValidation.preset.name}」类别「${validation.name}」（清单 ${presetValidation.preset.checklist.length} 项）`,
+    'success',
+  );
   return { ok: true, id: createdId };
 }
 
@@ -156,6 +174,18 @@ export function deleteCategory(categoryId: string, mode: 'keep-containers' | 'de
   const doc = currentDoc();
   const category = doc?.categories.find((item) => item.id === categoryId);
   if (!doc || !category) return false;
+  // R3：strict 至少保留 1 个类别；loose 可删到 0。读取品类配置，不写死 kindId。
+  // 内置品类在配置未加载时可同步兜底；未知自定义品类拿不到 structure 时先不删，避免误删 strict 的最后一个。
+  const kind = currentKindConfig();
+  if (!kind) {
+    toast('品类配置尚未加载，暂时不能删除类别，请稍后再试', 'warning');
+    return false;
+  }
+  const blockReason = categoryDeleteBlockReason(doc, kind, categoryId);
+  if (blockReason) {
+    toast(blockReason, 'warning');
+    return false;
+  }
   const error = commitDoc((draft) => deleteCategoryInDoc(draft, categoryId, mode));
   if (error) return false;
   if (usePartitionUiStore.getState().selectedCategoryId === categoryId) {
