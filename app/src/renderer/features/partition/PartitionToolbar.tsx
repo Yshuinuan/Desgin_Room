@@ -1,17 +1,23 @@
 /**
- * 划分态左侧工具条（P2）：选择 / 矩形 / 多边形 / 关联到当前容器 / 补挂。
+ * 划分态左侧工具条（P2d）：选择 / 矩形 / 多边形 / 父容器 / 关联 / 补挂。
  * 不重复提供撤销、重做（P0 顶栏已有）；工具激活态与禁用态必须清晰（R13）。
  */
 
-import type { ReactNode } from 'react';
-import { Link2, MousePointer2, PenTool, RefreshCw, Square } from 'lucide-react';
+import type { ReactNode, MouseEvent as ReactMouseEvent } from 'react';
+import { CornerDownRight, Link2, MousePointer2, PenTool, RefreshCw, Square } from 'lucide-react';
 
 import { useCharacterDoc } from '../../stores/characterStore';
 import { useSelectionStore } from '../../stores/selectionStore';
+import { openContextMenu, type ContextMenuEntry } from '../../stores/uiStore';
 import {
   associateSelectionToCurrentContainer,
   refillCurrentContainer,
 } from './partitionCommands';
+import {
+  containerNumber,
+  topLevelContainersOfGroup,
+  UNCATEGORIZED_KEY,
+} from './partitionLogic';
 import { partitionUiActions, usePartitionUiStore } from './partitionStore';
 import './partition.css';
 
@@ -20,7 +26,7 @@ interface ToolButtonProps {
   title: string;
   active?: boolean;
   disabled?: boolean;
-  onClick(): void;
+  onClick(event: ReactMouseEvent<HTMLButtonElement>): void;
   children: ReactNode;
 }
 
@@ -45,17 +51,61 @@ function ToolButton({ label, title, active = false, disabled = false, onClick, c
 export function PartitionToolbar() {
   const doc = useCharacterDoc();
   const tool = usePartitionUiStore((state) => state.tool);
+  const childParentId = usePartitionUiStore((state) => state.childParentId);
+  const selectedCategoryId = usePartitionUiStore((state) => state.selectedCategoryId);
   const containerIds = useSelectionStore((state) => state.containerIds);
   const elementIds = useSelectionStore((state) => state.elementIds);
   const primaryId = containerIds.length > 0 ? containerIds[containerIds.length - 1] : null;
   const currentContainer = primaryId
     ? doc?.containers.find((container) => container.id === primaryId) ?? null
     : null;
+  const categoryContext =
+    selectedCategoryId && selectedCategoryId !== UNCATEGORIZED_KEY &&
+    doc?.categories.some((category) => category.id === selectedCategoryId)
+      ? selectedCategoryId
+      : null;
+  const parentChoices = doc ? topLevelContainersOfGroup(doc, categoryContext) : [];
+  const childParent = childParentId
+    ? doc?.containers.find((container) => container.id === childParentId) ?? null
+    : null;
 
   const hint = currentContainer
     ? `当前容器：${currentContainer.title}`
     : '先从结构树选中容器，才能关联 / 补挂';
   const elementHint = elementIds.length > 0 ? `已选 ${elementIds.length} 个元素` : '未选元素';
+  const createHint = childParent
+    ? `新建子容器 → 「${childParent.title}」`
+    : '新建顶层容器';
+
+  const showParentMenu = (event: ReactMouseEvent<HTMLButtonElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const items: ContextMenuEntry[] = [
+      {
+        id: 'child-parent-none',
+        label: '顶层容器（无父）',
+        shortcut: childParent ? undefined : '当前',
+        onSelect: () => partitionUiActions.clearChildParent(),
+      },
+    ];
+    if (parentChoices.length > 0) {
+      items.push({ id: 'child-parent-separator', separator: true });
+      for (const choice of parentChoices) {
+        items.push({
+          id: `child-parent-${choice.id}`,
+          label: choice.title || '（未命名容器）',
+          shortcut: doc ? containerNumber(doc, choice.id) : undefined,
+          onSelect: () => partitionUiActions.setChildParent(choice.id),
+        });
+      }
+    } else {
+      items.push({
+        id: 'child-parent-empty',
+        label: '当前组还没有顶层容器',
+        disabled: true,
+      });
+    }
+    openContextMenu(rect.left, rect.bottom + 4, items);
+  };
 
   return (
     <div className="qws-partition-tools" role="toolbar" aria-label="划分工具">
@@ -87,6 +137,19 @@ export function PartitionToolbar() {
         <PenTool size={18} />
       </ToolButton>
 
+      <ToolButton
+        label="父容器"
+        title={
+          childParent
+            ? `新建的容器会成为「${childParent.title}」的子容器；点击更换/取消`
+            : '新建容器的父容器；不选则为顶层容器'
+        }
+        active={Boolean(childParent)}
+        onClick={showParentMenu}
+      >
+        <CornerDownRight size={18} />
+      </ToolButton>
+
       <div className="qws-partition-tools__divider" />
 
       <ToolButton
@@ -105,7 +168,11 @@ export function PartitionToolbar() {
       </ToolButton>
       <ToolButton
         label="补挂"
-        title={currentContainer ? '把落在容器内、还没关联的元素补进来（只增加）' : '先选中一个容器'}
+        title={
+          currentContainer
+            ? '把落在容器内、还没关联的元素补进来（只增加；父容器跳过子容器范围）'
+            : '先选中一个容器'
+        }
         disabled={!currentContainer}
         onClick={refillCurrentContainer}
       >
@@ -116,6 +183,7 @@ export function PartitionToolbar() {
 
       <div className="qws-partition-tools__status">
         <span className="qws-partition-tools__status-line">{hint}</span>
+        <span className="qws-partition-tools__status-line">{createHint}</span>
         <span className="qws-partition-tools__status-line">{elementHint}</span>
         {(tool === 'rect' || tool === 'polygon') && (
           <span className="qws-partition-tools__status-line is-accent">

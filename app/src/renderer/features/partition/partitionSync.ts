@@ -12,7 +12,7 @@ import { useEffect, useRef } from 'react';
 import { useCharacterDoc } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
 import { toast } from '../../stores/uiStore';
-import { effectiveCategoryId, UNCATEGORIZED_KEY } from './partitionLogic';
+import { containerParentOf, effectiveCategoryId, UNCATEGORIZED_KEY } from './partitionLogic';
 import { partitionUiActions, usePartitionUiStore } from './partitionStore';
 
 export function usePartitionSelectionSync(): void {
@@ -20,6 +20,7 @@ export function usePartitionSelectionSync(): void {
   const containerIds = useSelectionStore((state) => state.containerIds);
   const elementIds = useSelectionStore((state) => state.elementIds);
   const selectedCategoryId = usePartitionUiStore((state) => state.selectedCategoryId);
+  const childParentId = usePartitionUiStore((state) => state.childParentId);
   const previousElementIdsRef = useRef(elementIds);
 
   /* 容器被撤销 / 删除：清掉失效的容器选中。 */
@@ -64,4 +65,24 @@ export function usePartitionSelectionSync(): void {
     const context = effectiveCategoryId(doc, container) ?? UNCATEGORIZED_KEY;
     if (selectedCategoryId !== context) partitionUiActions.setSelectedCategoryId(context);
   }, [doc, containerIds, selectedCategoryId]);
+
+  /* 选中的是子容器：展开父容器，方便在树里看到。 */
+  useEffect(() => {
+    if (!doc) return;
+    for (const id of containerIds) {
+      const container = doc.containers.find((item) => item.id === id);
+      if (!container) continue;
+      const parent = containerParentOf(doc, container);
+      if (parent) partitionUiActions.expandContainer(parent.id);
+    }
+  }, [containerIds, doc]);
+
+  /* 父容器选择失效（被删 / 变成子容器）：取消子容器模式。 */
+  useEffect(() => {
+    if (!doc || !childParentId) return;
+    const parent = doc.containers.find((container) => container.id === childParentId);
+    if (!parent || (parent.parentId ?? null) !== null) {
+      partitionUiActions.clearChildParent();
+    }
+  }, [childParentId, doc]);
 }

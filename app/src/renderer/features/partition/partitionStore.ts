@@ -30,7 +30,10 @@ export interface PartitionUiState {
   selectedCategoryId: string | null;
   focus: InspectorFocus;
   collapsedCategoryIds: string[];
+  collapsedContainerIds: string[];
   uncategorizedCollapsed: boolean;
+  /** 新建容器时作为父容器的顶层容器；null = 顶层。 */
+  childParentId: string | null;
   kinds: KindConfig[] | null;
   kindsStatus: KindsStatus;
   kindsError: string | null;
@@ -43,7 +46,9 @@ const initialState: PartitionUiState = {
   selectedCategoryId: null,
   focus: 'overview',
   collapsedCategoryIds: [],
+  collapsedContainerIds: [],
   uncategorizedCollapsed: false,
+  childParentId: null,
   kinds: null,
   kindsStatus: 'idle',
   kindsError: null,
@@ -87,7 +92,11 @@ export const partitionUiActions = {
   selectCategory(categoryId: string): void {
     selectionActions.clearContainers();
     selectionActions.clearElements();
-    usePartitionUiStore.setState({ selectedCategoryId: categoryId, focus: 'category' });
+    usePartitionUiStore.setState({
+      selectedCategoryId: categoryId,
+      focus: 'category',
+      childParentId: null,
+    });
   },
 
   /** 选中容器：保留元素选择，便于「元素先选 → 关联到当前容器」。 */
@@ -146,9 +155,33 @@ export const partitionUiActions = {
     usePartitionUiStore.setState((state) => ({ uncategorizedCollapsed: !state.uncategorizedCollapsed }));
   },
 
-  /** 切到画布态：取消未完成绘制、清空容器选择（P0 已做）后的焦点回退。 */
+  toggleContainerCollapsed(containerId: string): void {
+    usePartitionUiStore.setState((state) => ({
+      collapsedContainerIds: state.collapsedContainerIds.includes(containerId)
+        ? state.collapsedContainerIds.filter((id) => id !== containerId)
+        : [...state.collapsedContainerIds, containerId],
+    }));
+  },
+
+  expandContainer(containerId: string): void {
+    usePartitionUiStore.setState((state) =>
+      state.collapsedContainerIds.includes(containerId)
+        ? { collapsedContainerIds: state.collapsedContainerIds.filter((id) => id !== containerId) }
+        : {},
+    );
+  },
+
+  setChildParent(parentId: string | null): void {
+    usePartitionUiStore.setState({ childParentId: parentId });
+  },
+
+  clearChildParent(): void {
+    usePartitionUiStore.setState({ childParentId: null });
+  },
+
+  /** 切到画布态：取消未完成绘制与子容器模式、清空容器选择后的焦点回退。 */
   resetForModeSwitch(): void {
-    usePartitionUiStore.setState({ tool: 'select' });
+    usePartitionUiStore.setState({ tool: 'select', childParentId: null });
     selectionActions.clearContainers();
     partitionUiActions.fallbackFocus();
   },

@@ -10,9 +10,10 @@
 import { CATEGORY_KIND_LABELS, CONTAINER_COLOR_COUNT } from '../../../shared/constants';
 import {
   checklistProgress,
+  childContainersOf,
   elementCenter,
-  elementsCenterInside,
   normalizeColorIndex,
+  parentIdOf,
   plainNamesEqual,
   pointInContainer,
   sortCategories,
@@ -51,9 +52,19 @@ export const UNCATEGORIZED_KEY = '__uncategorized__';
 /* 类型                                                                */
 /* ------------------------------------------------------------------ */
 
+export interface ContainerTreeNode {
+  container: Container;
+  /** 报告/树/画布统一编号：有类别时 `1.1` / `1.1.1`；未分类组内 `1` / `1.1`。 */
+  number: string;
+  children: ContainerTreeNode[];
+}
+
 export interface CategoryTreeNode {
   category: Category;
-  containers: Container[];
+  /** 只含顶层容器；子容器在 `children` 里。 */
+  containers: ContainerTreeNode[];
+  /** 类别下全部容器数（含子）。 */
+  containerCount: number;
   progress: ChecklistProgress;
 }
 
@@ -76,8 +87,10 @@ export interface PartitionTreeModel {
   /** 按品类预设顺序分组；空预设组也保留，未知 kindId 追加在最后。 */
   groups: CategoryGroupNode[];
   categoryCount: number;
-  /** 未绑类别（含孤儿 categoryId）的容器，按组内顺序。 */
-  uncategorized: Container[];
+  /** 未绑类别（含孤儿 categoryId）的顶层容器节点；子节点在 children 里。 */
+  uncategorized: ContainerTreeNode[];
+  /** 未分类组里全部容器数（含子）。 */
+  uncategorizedContainerCount: number;
   /** 只被「未归类容器」关联、没有被任何归类容器关联的元素数（A 口径下不算未归档）。 */
   uncategorizedOnlyElementCount: number;
 }
@@ -92,7 +105,7 @@ export type PresetValidation =
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
-export type DropPosition = 'before' | 'after' | 'end';
+export type DropPosition = 'before' | 'after' | 'end' | 'inside';
 
 export interface CategoryPatch {
   name?: string;
@@ -418,7 +431,7 @@ export function nextContainerDefaultTitle(
 }
 
 /* ------------------------------------------------------------------ */
-/* 顺序                                                                */
+/* 容器层级（07 §3–§5）                                                */
 /* ------------------------------------------------------------------ */
 
 function maxOrder(items: readonly { order: number }[]): number {
@@ -429,34 +442,168 @@ export function nextCategoryOrder(categories: readonly Category[]): number {
   return maxOrder(categories) + 1;
 }
 
-function containersInGroup(
+/** 父容器；不存在时返回 null（老数据/坏引用按顶层处理）。 */
+export function containerParentOf(
+  doc: Pick<CanvasDoc, 'containers'>,
+  container: Pick<Container, 'parentId'>,
+): Container | null {
+  const parentId = container.parentId ?? null;
+  if (!parentId) return null;
+  return doc.containers.find((item) => item.id === parentId) ?? null;
+}
+
+export function isChildContainer(container: Pick<Container, 'parentId'>): boolean {
+  return (container.parentId ?? null) !== null;
+}
+
+export function containerChildrenOf(
+  doc: Pick<CanvasDoc, 'containers'>,
+  containerId: string,
+): Container[] {
+  return sortContainers(childContainersOf(doc.containers, containerId));
+}
+
+export function containerHasChildren(
+  doc: Pick<CanvasDoc, 'containers'>,
+  containerId: string,
+): boolean {
+  return doc.containers.some((container) => parentIdOf(container) === containerId);
+}
+
+/** 同组（类别/未分类）内同一父级的兄弟，按 order + title 排序。 */
+export function containerSiblingsOf(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  container: Container,
+): Container[] {
+  const group = containerGroupKey(doc, container);
+  const parentId = parentIdOf(container);
+  return sortContainers(
+    doc.containers.filter(
+      (item) => containerGroupKey(doc, item) === group && parentIdOf(item) === parentId,
+    ),
+  );
+}
+
+export function topLevelContainersOfGroup(
   doc: Pick<CanvasDoc, 'categories' | 'containers'>,
   categoryId: string | null,
 ): Container[] {
+  const target = categoryExists(doc, categoryId) ? categoryId : null;
   return sortContainers(
-    doc.containers.filter((container) => containerGroupKey(doc, container) === categoryId),
+    doc.containers.filter(
+      (container) => containerGroupKey(doc, container) === target && parentIdOf(container) === null,
+    ),
   );
+}
+
+/** 自身 + 全部后代（最多两层；坏数据也递归清理，避免孤儿残留）。 */
+export function containerSubtreeIds(
+  doc: Pick<CanvasDoc, 'containers'>,
+  containerId: string,
+): string[] {
+  const result: string[] = [];
+  const queue = [containerId];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    for (const child of childContainersOf(doc.containers, id)) queue.push(child.id);
+  }
+  return result;
+}
+
+export function containerSubtreeContainers(
+  doc: Pick<CanvasDoc, 'containers'>,
+  containerId: string,
+): Container[] {
+  const ids = new Set(containerSubtreeIds(doc, containerId));
+  return doc.containers.filter((container) => ids.has(container.id));
+}
+
+/** 容器深度：顶层 0，子容器 1（坏数据封顶为 1，避免无限递归）。 */
+export function containerDepthOf(
+  doc: Pick<CanvasDoc, 'containers'>,
+  container: Container,
+): 0 | 1 {
+  const parent = containerParentOf(doc, container);
+  return parent && parentIdOf(parent) === null ? 1 : 0;
+}
+
+/**
+ * 编号纯函数（P5c 复用）：
+ * - 有类别：章 = 类别 order，节 = 同组顶层序号，小节 = 父下子序号 → `1.1` / `1.1.1`；
+ * - 未分类不进报告，用组内编号 → `1` / `1.1`。
+ */
+export function containerNumber(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  containerId: string,
+): string {
+  const container = doc.containers.find((item) => item.id === containerId);
+  if (!container) return '';
+  const parent = containerParentOf(doc, container);
+  if (parent) {
+    const parentNumber = topLevelNumber(doc, parent);
+    const siblings = containerChildrenOf(doc, parent.id);
+    const index = siblings.findIndex((item) => item.id === container.id);
+    return `${parentNumber}.${index >= 0 ? index + 1 : siblings.length + 1}`;
+  }
+  return topLevelNumber(doc, container);
+}
+
+function topLevelNumber(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  container: Container,
+): string {
+  const group = containerGroupKey(doc, container);
+  const topLevel = topLevelContainersOfGroup(doc, group);
+  const index = topLevel.findIndex((item) => item.id === container.id);
+  const position = index >= 0 ? index + 1 : topLevel.length + 1;
+  const category = container.categoryId
+    ? doc.categories.find((item) => item.id === container.categoryId)
+    : undefined;
+  return category ? `${category.order}.${position}` : `${position}`;
+}
+
+/** 同父级重新编号 1..n；父为 null 时只重排顶层。 */
+export function renumberContainerSiblings(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  categoryId: string | null,
+  parentId: string | null,
+): void {
+  const siblings = parentId
+    ? containerChildrenOf(doc, parentId)
+    : topLevelContainersOfGroup(doc, categoryId);
+  siblings.forEach((container, index) => {
+    container.order = index + 1;
+  });
+}
+
+/** 兼容旧调用：重排某组顶层容器（子容器各自父下顺序不动）。 */
+export function renumberContainerGroupOverwrite(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  categoryId: string | null,
+): void {
+  renumberContainerSiblings(doc, categoryId, null);
 }
 
 export function nextContainerOrder(
   doc: Pick<CanvasDoc, 'categories' | 'containers'>,
   categoryId: string | null,
+  parentId: string | null = null,
 ): number {
-  return maxOrder(containersInGroup(doc, categoryId)) + 1;
+  const siblings = parentId
+    ? containerChildrenOf(doc, parentId)
+    : topLevelContainersOfGroup(doc, categoryId);
+  return maxOrder(siblings) + 1;
 }
 
-/** 组内重新编号 1..n；组内顺序按当前 order + 标题稳定排序。 */
-export function renumberContainerGroupOverwrite(
-  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
-  categoryId: string | null,
-): void {
-  const target = categoryExists(doc, categoryId) ? categoryId : null;
-  containersInGroup(doc, target).forEach((container, index) => {
-    container.order = index + 1;
-  });
-}
+/* ------------------------------------------------------------------ */
+/* 顺序                                                                */
+/* ------------------------------------------------------------------ */
 
-export function renumberCategories(doc: Pick<CanvasDoc, 'categories'>): void {
+function renumberCategories(doc: Pick<CanvasDoc, 'categories'>): void {
   sortCategories(doc.categories).forEach((category, index) => {
     category.order = index + 1;
   });
@@ -613,32 +760,66 @@ export function shapesEqual(a: ContainerShape, b: ContainerShape): boolean {
   return false;
 }
 
-/** 点落在哪个容器里（后画的优先，用于点击穿透兜底）。 */
+/** 点落在哪个容器里（子容器优先，用于点击穿透兜底）。 */
 export function containerAtPoint(
   doc: Pick<CanvasDoc, 'categories' | 'containers'>,
   point: Point,
 ): Container | null {
-  for (let index = doc.containers.length - 1; index >= 0; index -= 1) {
-    const container = doc.containers[index];
-    if (isPointInShape(container.shape, point)) return container;
-  }
-  return null;
+  const hits = doc.containers.filter((container) => isPointInShape(container.shape, point));
+  hits.sort((a, b) => containerDepthOf(doc, b) - containerDepthOf(doc, a));
+  return hits[0] ?? null;
 }
 
 /* ------------------------------------------------------------------ */
 /* 派生数据                                                            */
 /* ------------------------------------------------------------------ */
 
+/** 同一类别/未分类组内，把扁平容器列表组织成两层节点。坏数据按顶层兜底，不丢容器。 */
+export function buildContainerNodes(
+  doc: Pick<CanvasDoc, 'categories' | 'containers'>,
+  containers: readonly Container[],
+): ContainerTreeNode[] {
+  const byId = new Map(containers.map((container) => [container.id, container]));
+  const topLevel: Container[] = [];
+  const childrenByParent = new Map<string, Container[]>();
+  for (const container of containers) {
+    const parentId = parentIdOf(container);
+    const parent = parentId ? byId.get(parentId) : undefined;
+    if (
+      parent &&
+      parentIdOf(parent) === null &&
+      containerGroupKey(doc, parent) === containerGroupKey(doc, container)
+    ) {
+      const list = childrenByParent.get(parent.id) ?? [];
+      list.push(container);
+      childrenByParent.set(parent.id, list);
+    } else {
+      topLevel.push(container);
+    }
+  }
+  const build = (container: Container): ContainerTreeNode => ({
+    container,
+    number: containerNumber(doc, container.id),
+    children: sortContainers(childrenByParent.get(container.id) ?? []).map(build),
+  });
+  return sortContainers(topLevel).map(build);
+}
+
 export function buildPartitionTree(doc: CanvasDoc, kind: KindConfig | null = null): PartitionTreeModel {
   const ordered = sortCategories(doc.categories);
-  const toNode = (category: Category): CategoryTreeNode => ({
-    category,
-    containers: containersInGroup(doc, category.id),
-    progress: checklistProgress(category.checklist),
-  });
-  const uncategorized = containersInGroup(doc, null).filter(
-    (container) => containerGroupKey(doc, container) === null,
-  );
+  const groupContainers = (categoryId: string | null): Container[] =>
+    doc.containers.filter((container) => containerGroupKey(doc, container) === categoryId);
+  const toNode = (category: Category): CategoryTreeNode => {
+    const containers = groupContainers(category.id);
+    return {
+      category,
+      containers: buildContainerNodes(doc, containers),
+      containerCount: containers.length,
+      progress: checklistProgress(category.checklist),
+    };
+  };
+  const uncategorizedContainers = groupContainers(null);
+  const uncategorized = buildContainerNodes(doc, uncategorizedContainers);
 
   const categorizedElementIds = new Set<string>();
   const uncategorizedElementIds = new Set<string>();
@@ -663,6 +844,7 @@ export function buildPartitionTree(doc: CanvasDoc, kind: KindConfig | null = nul
     groups,
     categoryCount: ordered.length,
     uncategorized,
+    uncategorizedContainerCount: uncategorizedContainers.length,
     uncategorizedOnlyElementCount,
   };
 }
@@ -688,19 +870,40 @@ export function categoryDeleteImpact(
   return { containers: containers.length, links, elements: elementIds.size };
 }
 
-/** 删除容器前的提示数据：关联数与会因此变成未归档的元素数。 */
+/** 删除容器前的提示数据：会级联删掉的容器数、子容器数、关联数、元素数与会变未归档数。 */
 export function containerDeleteImpact(
   doc: CanvasDoc,
   containerId: string,
-): { links: number; newlyUnarchived: number } {
-  const container = doc.containers.find((item) => item.id === containerId);
-  if (!container) return { links: 0, newlyUnarchived: 0 };
-  const newlyUnarchived = container.elementIds.filter((elementId) =>
+): {
+  containers: number;
+  children: number;
+  links: number;
+  elements: number;
+  newlyUnarchived: number;
+} {
+  const subtreeIds = new Set(containerSubtreeIds(doc, containerId));
+  if (subtreeIds.size === 0) {
+    return { containers: 0, children: 0, links: 0, elements: 0, newlyUnarchived: 0 };
+  }
+  let links = 0;
+  const elementIds = new Set<string>();
+  for (const container of doc.containers) {
+    if (!subtreeIds.has(container.id)) continue;
+    links += container.elementIds.length;
+    for (const elementId of container.elementIds) elementIds.add(elementId);
+  }
+  const newlyUnarchived = [...elementIds].filter((elementId) =>
     doc.containers.every(
-      (other) => other.id === containerId || !other.elementIds.includes(elementId),
+      (other) => subtreeIds.has(other.id) || !other.elementIds.includes(elementId),
     ),
   ).length;
-  return { links: container.elementIds.length, newlyUnarchived };
+  return {
+    containers: subtreeIds.size,
+    children: Math.max(0, subtreeIds.size - 1),
+    links,
+    elements: elementIds.size,
+    newlyUnarchived,
+  };
 }
 
 export function uncategorizedContainerCount(doc: CanvasDoc): number {
@@ -827,20 +1030,54 @@ export function moveCategoryInDoc(
 export interface CreateContainerInput {
   shape: ContainerShape;
   categoryId: string | null;
+  /** 父容器 id；null/缺省 = 顶层。最多两层（07 §3）。 */
+  parentId?: string | null;
   title?: string;
   note?: string;
   colorIndex?: number;
 }
 
 /**
- * 新建容器：追加到组末；**只在此时**按中心点做一次自动关联（01 §6.4）。
- * 关联进来的元素顺序跟画布元素数组一致，便于对账。
+ * 会自动关联到该容器的元素：中心点在容器内，但跳过落在其子容器内的元素（07 §4.2）。
+ * 子容器没有后代，因此和普通中心点吸附一致。
+ */
+export function elementsAssociableToContainer(
+  doc: Pick<CanvasDoc, 'categories' | 'containers' | 'elements'>,
+  container: Container,
+): CanvasDoc['elements'] {
+  const descendants = containerSubtreeContainers(doc, container.id).filter(
+    (item) => item.id !== container.id,
+  );  return doc.elements.filter((element) => {
+    const center = elementCenter(element);
+    if (!pointInContainer(center, container)) return false;
+    return !descendants.some((child) => pointInContainer(center, child));
+  });
+}
+
+/**
+ * 新建容器：追加到同父级组末；**只在此时**按中心点做一次自动关联（01 §6.4）。
+ * - 子容器 parentId 指向同类别顶层容器，categoryId 跟随父，颜色默认复制父色；
+ * - 有子容器时自动关联跳过子容器范围（07 §4.2）。
  */
 export function createContainerInDoc(doc: CanvasDoc, input: CreateContainerInput): Container {
   const shape = roundShape(input.shape);
   const validation = validateContainerShape(shape);
   if (!validation.ok) throw new Error(validation.error ?? '容器形状无效');
-  const categoryId = categoryExists(doc, input.categoryId) ? input.categoryId : null;
+
+  let categoryId = categoryExists(doc, input.categoryId) ? input.categoryId : null;
+  const parentId = input.parentId?.trim() ? input.parentId : null;
+  let parent: Container | null = null;
+  if (parentId) {
+    parent = requireContainer(doc, parentId);
+    if (parentIdOf(parent) !== null) {
+      throw new Error('最多两层：父容器本身不能再有父容器');
+    }
+    if (input.categoryId !== undefined && categoryId !== parent.categoryId) {
+      throw new Error('子容器必须与父容器同类别');
+    }
+    categoryId = parent.categoryId;
+  }
+
   const title = input.title?.trim()
     ? input.title.trim()
     : nextContainerDefaultTitle(doc, categoryId);
@@ -851,13 +1088,18 @@ export function createContainerInDoc(doc: CanvasDoc, input: CreateContainerInput
     id: createId(),
     title: titleValidation.title,
     categoryId,
+    parentId,
     note: input.note ?? '',
-    colorIndex: normalizeColorIndex(input.colorIndex ?? doc.containers.length % CONTAINER_COLOR_COUNT),
-    order: nextContainerOrder(doc, categoryId),
+    colorIndex: normalizeColorIndex(
+      input.colorIndex ?? parent?.colorIndex ?? doc.containers.length % CONTAINER_COLOR_COUNT,
+    ),
+    order: nextContainerOrder(doc, categoryId, parentId),
     shape,
     elementIds: [],
   };
-  container.elementIds = elementsCenterInside(container, doc.elements).map((element) => element.id);
+  container.elementIds = elementsAssociableToContainer(doc, container).map(
+    (element) => element.id,
+  );
   doc.containers.push(container);
   return container;
 }
@@ -898,7 +1140,7 @@ export function updateContainerInDoc(
   return container;
 }
 
-/** 容器改所属类别（检查器下拉）：标题要在新组内查重，两组顺序重排。 */
+/** 容器改所属类别（检查器下拉）：只有无父、无子容器的独立容器允许跨类别。 */
 export function moveContainerToCategoryInDoc(
   doc: CanvasDoc,
   containerId: string,
@@ -908,16 +1150,63 @@ export function moveContainerToCategoryInDoc(
   const target = categoryExists(doc, categoryId) ? categoryId : null;
   const source = containerGroupKey(doc, container);
   if (target === source) return container;
+  if (parentIdOf(container) !== null || containerHasChildren(doc, containerId)) {
+    throw new Error('有父子关系的容器不能跨类别移动');
+  }
   const validation = validateContainerTitle(doc, target, container.title, containerId);
   if (!validation.ok) throw new Error(validation.error);
   container.categoryId = target;
-  container.order = nextContainerOrder(doc, target);
-  renumberContainerGroupOverwrite(doc, source);
-  renumberContainerGroupOverwrite(doc, target);
+  container.parentId = null;
+  container.order = nextContainerOrder(doc, target, null);
+  renumberContainerSiblings(doc, source, null);
+  renumberContainerSiblings(doc, target, null);
   return container;
 }
 
-/** 结构树里的容器拖拽：同组排序 / 跨组改类别（R16、R10）。 */
+/** 树拖拽前的可读拒绝原因（UI 落点反馈与命令共用）。 */
+export function containerDropRejection(
+  doc: CanvasDoc,
+  containerId: string,
+  targetCategoryId: string | null,
+  targetContainerId: string | null,
+  position: DropPosition,
+): string | null {
+  const container = doc.containers.find((item) => item.id === containerId);
+  if (!container) return '容器不存在（可能已被删除）';
+  const sourceGroup = containerGroupKey(doc, container);
+  const targetGroup = categoryExists(doc, targetCategoryId) ? targetCategoryId : null;
+  if (sourceGroup !== targetGroup) return '容器不能跨类别拖动';
+  if (targetContainerId === containerId) return '不能把容器拖到自己身上';
+  const target = targetContainerId
+    ? doc.containers.find((item) => item.id === targetContainerId) ?? null
+    : null;
+  if (targetContainerId && !target) return '目标容器不存在';
+  const hasChildren = containerHasChildren(doc, containerId);
+
+  if (position === 'inside') {
+    if (!target) return '请拖到一个顶层容器上';
+    if (parentIdOf(target) !== null) return '最多两层：子容器里不能再放子容器';
+    if (hasChildren) return '最多两层：有子容器的容器不能再放进别的容器';
+    return null;
+  }
+
+  const targetParentId = target ? parentIdOf(target) : null;
+  if (targetParentId !== null && hasChildren) {
+    return '最多两层：有子容器的容器不能再放进别的容器';
+  }
+  if (target && containerSubtreeIds(doc, containerId).includes(target.id)) {
+    return '不能把容器放进自己的子容器里';
+  }
+  return null;
+}
+
+/**
+ * 结构树里的容器拖拽（07 §6）：
+ * - `inside`：成为目标顶层容器的子容器（最多两层）；
+ * - `before/after`：在目标所在父级内排序；目标为子容器则换到它的父级；
+ * - `end`：提到当前组顶层末尾；
+ * - 跨类别一律拒绝；不改变 categoryId。
+ */
 export function moveContainerInDoc(
   doc: CanvasDoc,
   containerId: string,
@@ -926,39 +1215,71 @@ export function moveContainerInDoc(
   position: DropPosition,
 ): void {
   const container = requireContainer(doc, containerId);
-  const source = containerGroupKey(doc, container);
-  const target = categoryExists(doc, targetCategoryId) ? targetCategoryId : null;
+  const rejection = containerDropRejection(
+    doc,
+    containerId,
+    targetCategoryId,
+    targetContainerId,
+    position,
+  );
+  if (rejection) throw new Error(rejection);
+  const group = containerGroupKey(doc, container);
+  const oldParentId = parentIdOf(container);
+  const target = targetContainerId
+    ? doc.containers.find((item) => item.id === targetContainerId) ?? null
+    : null;
+  const newParentId =
+    position === 'inside' && target ? target.id : target ? parentIdOf(target) : null;
+  container.parentId = newParentId;
 
-  if (target !== source) {
-    const validation = validateContainerTitle(doc, target, container.title, containerId);
-    if (!validation.ok) throw new Error(validation.error);
+  const siblings =
+    newParentId !== null
+      ? containerChildrenOf(doc, newParentId).filter((item) => item.id !== containerId)
+      : topLevelContainersOfGroup(doc, group).filter((item) => item.id !== containerId);
+  let index = siblings.length;
+  if (target && position !== 'inside') {
+    const found = siblings.findIndex((item) => item.id === target.id);
+    if (found >= 0) index = found;
   }
-
-  const sourceGroup = containersInGroup(doc, source).filter((item) => item.id !== containerId);
-  const targetGroup =
-    target === source ? sourceGroup : containersInGroup(doc, target).filter((item) => item.id !== containerId);
-  let index = targetContainerId
-    ? targetGroup.findIndex((item) => item.id === targetContainerId)
-    : targetGroup.length;
-  if (index < 0) index = targetGroup.length;
-  if (targetContainerId !== null && position === 'after') index += 1;
-  container.categoryId = target;
-  targetGroup.splice(clamp(index, 0, targetGroup.length), 0, container);
-  targetGroup.forEach((item, groupIndex) => {
-    item.order = groupIndex + 1;
+  if (target && position === 'after') index += 1;
+  siblings.splice(clamp(index, 0, siblings.length), 0, container);
+  siblings.forEach((item, siblingIndex) => {
+    item.order = siblingIndex + 1;
   });
-  if (target !== source) {
-    sourceGroup.forEach((item, groupIndex) => {
-      item.order = groupIndex + 1;
-    });
+  if (oldParentId !== newParentId) {
+    renumberContainerSiblings(doc, group, oldParentId);
   }
 }
 
+/** 检查器里改父：null = 提为顶层；同类别内换父，最多两层。 */
+export function setContainerParentInDoc(
+  doc: CanvasDoc,
+  containerId: string,
+  parentId: string | null,
+): void {
+  const container = requireContainer(doc, containerId);
+  const targetParentId = parentId?.trim() ? parentId : null;
+  const group = containerGroupKey(doc, container);
+  if (parentIdOf(container) === targetParentId) return;
+  if (targetParentId === null) {
+    moveContainerInDoc(doc, containerId, group, null, 'end');
+    return;
+  }
+  const target = requireContainer(doc, targetParentId);
+  if (target.id === containerId) throw new Error('不能把容器挂到自己身上');
+  if (parentIdOf(target) !== null) throw new Error('最多两层：父容器必须是顶层容器');
+  if (containerGroupKey(doc, target) !== group) throw new Error('父子容器必须在同一类别');
+  moveContainerInDoc(doc, containerId, group, target.id, 'inside');
+}
+
+/** 删容器：删父则级联删子；只解关联，元素不动；同父级重排。 */
 export function deleteContainerInDoc(doc: CanvasDoc, containerId: string): void {
   const container = requireContainer(doc, containerId);
   const group = containerGroupKey(doc, container);
-  doc.containers = doc.containers.filter((item) => item.id !== containerId);
-  renumberContainerGroupOverwrite(doc, group);
+  const parentId = parentIdOf(container);
+  const subtree = new Set(containerSubtreeIds(doc, containerId));
+  doc.containers = doc.containers.filter((item) => !subtree.has(item.id));
+  renumberContainerSiblings(doc, group, parentId);
 }
 
 /* ------------------------------------------------------------------ */
@@ -994,10 +1315,10 @@ export function removeAssociationInDoc(
   return container.elementIds.length !== before;
 }
 
-/** 补挂：只增加不删除，把当前落在容器里、还没挂的元素补上（01 §6.4）。返回新增数量。 */
+/** 补挂：只增加不删除；父容器跳过子容器范围（07 §4.2 精神）。返回新增数量。 */
 export function refillContainerInDoc(doc: CanvasDoc, containerId: string): number {
   const container = requireContainer(doc, containerId);
-  const inside = elementsCenterInside(container, doc.elements);
+  const inside = elementsAssociableToContainer(doc, container);
   let added = 0;
   for (const element of inside) {
     if (container.elementIds.includes(element.id)) continue;

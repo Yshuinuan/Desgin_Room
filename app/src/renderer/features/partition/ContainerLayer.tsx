@@ -23,6 +23,9 @@ import { screenToCanvas, useViewportStore } from '../../stores/viewportStore';
 import type { WorkspaceMode } from '../../stores/workspaceModeStore';
 import { updateContainerShape } from './partitionCommands';
 import {
+  containerDepthOf,
+  containerNumber,
+  containerParentOf,
   effectiveCategoryId,
   shapeBounds,
   shapesEqual,
@@ -73,6 +76,11 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
   } as CSSProperties;
 
   if (!doc) return null;
+
+  /* 父容器先画、子容器后画：子容器永远压在父容器之上，点击命中更直观。 */
+  const orderedContainers = doc.containers
+    .slice()
+    .sort((a, b) => containerDepthOf(doc, a) - containerDepthOf(doc, b));
 
   const surfaceStyle =
     mode === 'partition' && hostRect.width > 0 && hostRect.height > 0
@@ -165,7 +173,7 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
 
   const renderLabel = (container: Container): ReactNode => (
     <div className="qws-partition-container__label" aria-hidden="true">
-      <span className="qws-partition-container__order">{container.order}</span>
+      <span className="qws-partition-container__order">{containerNumber(doc, container.id)}</span>
       <span className="qws-partition-container__title">{container.title || '（未命名容器）'}</span>
     </div>
   );
@@ -175,11 +183,12 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
     const color = CONTAINER_COLORS[container.colorIndex] ?? CONTAINER_COLORS[0];
     const selected = selectedSet.has(container.id);
     const interactive = mode === 'partition';
+    const child = containerParentOf(doc, container) !== null;
     const commonStyle = {
       '--qws-container-color': color,
-      '--qws-container-fill': toRgba(color, selected ? 0.14 : 0.08),
-      '--qws-container-stroke': toRgba(color, selected ? 1 : 0.55),
-      '--qws-container-label-border': toRgba(color, 0.6),
+      '--qws-container-fill': toRgba(color, selected ? 0.14 : child ? 0.045 : 0.08),
+      '--qws-container-stroke': toRgba(color, selected ? 1 : child ? 0.42 : 0.55),
+      '--qws-container-label-border': toRgba(color, child ? 0.45 : 0.6),
     } as CSSProperties;
 
     if (shape.kind === 'rect') {
@@ -187,9 +196,11 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
         <div
           key={container.id}
           data-partition-container={container.id}
+          data-container-child={child ? 'true' : undefined}
           className={[
             'qws-partition-container',
             'qws-partition-container--rect',
+            child ? 'is-child' : '',
             selected ? 'is-selected' : '',
             interactive ? '' : 'is-canvas-mode',
           ]
@@ -220,9 +231,11 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
       <div
         key={container.id}
         data-partition-container={container.id}
+        data-container-child={child ? 'true' : undefined}
         className={[
           'qws-partition-container',
           'qws-partition-container--polygon',
+          child ? 'is-child' : '',
           selected ? 'is-selected' : '',
           interactive ? '' : 'is-canvas-mode',
         ]
@@ -261,7 +274,9 @@ export function ContainerLayer({ mode }: ContainerLayerProps) {
           aria-hidden="true"
         />
       )}
-      {doc.containers.map(renderShape)}
+      {doc.containers.length > 0
+        ? orderedContainers.map(renderShape)
+        : null}
     </div>
   );
 }

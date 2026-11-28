@@ -24,17 +24,23 @@ import type {
 } from '../../../shared/types';
 import {
   addChecklistItemInDoc,
+  associateElementsInDoc,
   buildPartitionTree,
   categoryDeleteBlockReason,
   categoryDeleteImpact,
   categoryPresetName,
+  containerChildrenOf,
   containerDeleteImpact,
+  containerDropRejection,
+  containerNumber,
+  containerParentOf,
   createCategoryInDoc,
   createContainerInDoc,
   deleteCategoryInDoc,
   deleteChecklistItemInDoc,
   deleteContainerInDoc,
   effectiveCategoryId,
+  elementsAssociableToContainer,
   ensureCategoryKindIds,
   groupCategoriesByPreset,
   insertPolygonVertex,
@@ -50,9 +56,11 @@ import {
   removePolygonVertex,
   resizeRectFromHandle,
   resolveKindConfig,
+  setContainerParentInDoc,
   shapeBounds,
   shapesEqual,
   suggestCategoryName,
+  topLevelContainersOfGroup,
   translateShape,
   uncategorizedContainerCount,
   updateChecklistItemInDoc,
@@ -327,7 +335,335 @@ describe('P2c 预设分组', () => {
   });
 });
 
-/* ------------------------------ P2 名称/容器 ----------------------------- */
+/* ------------------------------ P2d 容器嵌套 ----------------------------- */
+
+describe('P2d 两层父子数据与编号', () => {
+  it('父下建两个子：parentId/同类别/继承父色/兄弟 order/编号 1.1.1、1.1.2', () => {
+    const doc = makeDoc([
+      image('in-child', 10, 10, 20, 20),
+      image('in-parent', 150, 150, 20, 20),
+    ]);
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0, 200, 200), category.id, '上衣');
+    const first = createContainerInDoc(doc, {
+      shape: rect(10, 10, 80, 80),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    const second = createContainerInDoc(doc, {
+      shape: rect(110, 10, 60, 60),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+
+    expect(first.parentId).toBe(parent.id);
+    expect(second.parentId).toBe(parent.id);
+    expect(first.categoryId).toBe(category.id);
+    expect(first.colorIndex).toBe(parent.colorIndex);
+    expect(second.colorIndex).toBe(parent.colorIndex);
+    expect(first.order).toBe(1);
+    expect(second.order).toBe(2);
+    expect(containerNumber(doc, parent.id)).toBe('1.1');
+    expect(containerNumber(doc, first.id)).toBe('1.1.1');
+    expect(containerNumber(doc, second.id)).toBe('1.1.2');
+    expect(containerChildrenOf(doc, parent.id).map((child) => child.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect(topLevelContainersOfGroup(doc, category.id).map((item) => item.id)).toEqual([
+      parent.id,
+    ]);
+
+    const topTree = buildPartitionTree(doc, CHARACTER).groups[0].nodes[0];
+    expect(topTree.containers).toHaveLength(1);
+    expect(topTree.containers[0].children.map((node) => node.number)).toEqual([
+      '1.1.1',
+      '1.1.2',
+    ]);
+    expect(topTree.containerCount).toBe(3);
+  });
+
+  it('第二层不能当父；不能自指；父子必须同类别；标题全类别唯一', () => {
+    const doc = makeDoc();
+    const outfit = addCategory(doc, '巫女服');
+    const action = addCategory(doc, '拔刀', 'action');
+    const parent = addContainer(doc, rect(0, 0), outfit.id, '上衣');
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 60, 60),
+      categoryId: outfit.id,
+      parentId: parent.id,
+    });
+
+    expect(() =>
+      createContainerInDoc(doc, {
+        shape: rect(20, 20, 40, 40),
+        categoryId: outfit.id,
+        parentId: child.id,
+      }),
+    ).toThrow('最多两层');
+    expect(() =>
+      createContainerInDoc(doc, {
+        shape: rect(20, 20, 40, 40),
+        categoryId: action.id,
+        parentId: parent.id,
+      }),
+    ).toThrow('子容器必须与父容器同类别');
+    expect(() => setContainerParentInDoc(doc, parent.id, parent.id)).toThrow('不能把容器挂到自己身上');
+    expect(() => setContainerParentInDoc(doc, parent.id, child.id)).toThrow('最多两层');
+    expect(() => addContainer(doc, rect(300, 0), outfit.id, child.title)).toThrow(
+      '该类别下已有同名容器',
+    );
+  });
+
+  it('父容器带子不能再入组；子容器不能放进另一个子容器；跨类别拒绝', () => {
+    const doc = makeDoc();
+    const outfit = addCategory(doc, '巫女服');
+    const action = addCategory(doc, '拔刀', 'action');
+    const parent = addContainer(doc, rect(0, 0), outfit.id, '上衣');
+    const childA = createContainerInDoc(doc, {
+      shape: rect(10, 10, 60, 60),
+      categoryId: outfit.id,
+      parentId: parent.id,
+    });
+    const childB = createContainerInDoc(doc, {
+      shape: rect(100, 10, 60, 60),
+      categoryId: outfit.id,
+      parentId: parent.id,
+    });
+    const otherParent = addContainer(doc, rect(300, 0), outfit.id, '腰部');
+    const actionContainer = addContainer(doc, rect(0, 0), action.id, '起手');
+
+    expect(
+      containerDropRejection(doc, parent.id, outfit.id, otherParent.id, 'inside'),
+    ).toContain('最多两层');
+    expect(containerDropRejection(doc, childA.id, outfit.id, childB.id, 'inside')).toContain(
+      '最多两层',
+    );
+    expect(containerDropRejection(doc, otherParent.id, action.id, null, 'end')).toContain(
+      '不能跨类别',
+    );
+    expect(() => moveContainerInDoc(doc, parent.id, outfit.id, otherParent.id, 'inside')).toThrow(
+      '最多两层',
+    );
+    expect(() => moveContainerInDoc(doc, childA.id, outfit.id, childB.id, 'inside')).toThrow(
+      '最多两层',
+    );
+    expect(() => moveContainerInDoc(doc, otherParent.id, action.id, null, 'end')).toThrow(
+      '容器不能跨类别拖动',
+    );
+    expect(() => moveContainerToCategoryInDoc(doc, childA.id, action.id)).toThrow(
+      '有父子关系的容器不能跨类别移动',
+    );
+    expect(actionContainer.categoryId).toBe(action.id);
+  });
+
+  it('入组/出组/换父/同父排序；编号随之变化', () => {
+    const doc = makeDoc();
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0), category.id, '上衣');
+    const other = addContainer(doc, rect(300, 0), category.id, '腰部');
+    const moving = addContainer(doc, rect(600, 0), category.id, '配饰');
+
+    moveContainerInDoc(doc, moving.id, category.id, parent.id, 'inside');
+    expect(moving.parentId ?? null).toBe(parent.id);
+    expect(moving.order).toBe(1);
+    expect(containerNumber(doc, moving.id)).toBe('1.1.1');
+
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 50, 50),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    expect(child.order).toBe(2);
+
+    moveContainerInDoc(doc, child.id, category.id, other.id, 'inside');
+    expect(child.parentId).toBe(other.id);
+    expect(child.order).toBe(1);
+    expect(containerChildrenOf(doc, parent.id)).toHaveLength(1);
+
+    moveContainerInDoc(doc, moving.id, category.id, null, 'end');
+    expect(moving.parentId).toBeNull();
+    expect(topLevelContainersOfGroup(doc, category.id).map((item) => item.id)).toEqual([
+      parent.id,
+      other.id,
+      moving.id,
+    ]);
+
+    // 有子容器的 other 不能再放进 parent（会变三层）。
+    expect(() =>
+      moveContainerInDoc(doc, other.id, category.id, parent.id, 'inside'),
+    ).toThrow('最多两层');
+    // 顶层之间仍可排序。
+    moveContainerInDoc(doc, other.id, category.id, parent.id, 'before');
+    expect(topLevelContainersOfGroup(doc, category.id).map((item) => item.id)).toEqual([
+      other.id,
+      parent.id,
+      moving.id,
+    ]);
+
+    setContainerParentInDoc(doc, moving.id, parent.id);
+    expect(moving.parentId ?? null).toBe(parent.id);
+    setContainerParentInDoc(doc, moving.id, null);
+    expect(moving.parentId ?? null).toBeNull();
+  });
+
+  it('老数据 parentId 缺失按顶层；未分类父子编号组内计算', () => {
+    const doc = makeDoc();
+    const old = addContainer(doc, rect(0, 0), null, '旧容器');
+    expect(containerParentOf(doc, old)).toBeNull();
+    expect(containerNumber(doc, old.id)).toBe('1');
+
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 40, 40),
+      categoryId: null,
+      parentId: old.id,
+    });
+    expect(containerNumber(doc, child.id)).toBe('1.1');
+    const tree = buildPartitionTree(doc, CHARACTER);
+    expect(tree.uncategorized).toHaveLength(1);
+    expect(tree.uncategorized[0].children).toHaveLength(1);
+    expect(tree.uncategorizedContainerCount).toBe(2);
+  });
+
+  it('类别 order 进入编号：第二类为 2.1 / 2.1.1', () => {
+    const doc = makeDoc();
+    addCategory(doc, '巫女服');
+    const second = addCategory(doc, '战斗服');
+    const top = addContainer(doc, rect(0, 0), second.id, '外层');
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 40, 40),
+      categoryId: second.id,
+      parentId: top.id,
+    });
+    expect(containerNumber(doc, top.id)).toBe('2.1');
+    expect(containerNumber(doc, child.id)).toBe('2.1.1');
+  });
+});
+
+describe('P2d 自动关联与补挂', () => {
+  it('子容器照常吸附；不抢父已有手动关联；父补挂跳过子范围', () => {
+    const doc = makeDoc([
+      image('child-only', 20, 20, 20, 20),
+      image('parent-only', 150, 150, 20, 20),
+    ]);
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0, 200, 200), category.id, '上衣');
+    expect(parent.elementIds).toEqual(['child-only', 'parent-only']);
+
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 80, 80),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    expect(child.elementIds).toEqual(['child-only']);
+    expect(parent.elementIds).toEqual(['child-only', 'parent-only']);
+
+    parent.elementIds = parent.elementIds.filter(
+      (id) => id !== 'child-only' && id !== 'parent-only',
+    );
+    expect(refillContainerInDoc(doc, parent.id)).toBe(1);
+    expect(parent.elementIds).toEqual(['parent-only']);
+
+    child.elementIds = [];
+    expect(refillContainerInDoc(doc, child.id)).toBe(1);
+    expect(child.elementIds).toEqual(['child-only']);
+
+    // 手动允许同一元素同时挂父 + 子，且不动父已有的其他关联。
+    associateElementsInDoc(doc, parent.id, ['child-only']);
+    expect(parent.elementIds).toEqual(['parent-only', 'child-only']);
+    expect(containerParentOf(doc, child)?.id).toBe(parent.id);
+    expect(elementsAssociableToContainer(doc, parent).map((element) => element.id)).toEqual([
+      'parent-only',
+    ]);
+  });
+
+  it('新建父/子都不删除已有手动关联；未归档口径不变', () => {
+    const doc = makeDoc([image('e', 20, 20, 20, 20)]);
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0, 200, 200), category.id);
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 80, 80),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    associateElementsInDoc(doc, parent.id, ['e']);
+    expect(parent.elementIds).toEqual(['e']);
+    expect(child.elementIds).toEqual(['e']);
+    expect(unarchivedElements(doc)).toHaveLength(0);
+  });
+});
+
+describe('P2d 删除级联与类别保留', () => {
+  it('删子只解关联；删父级联子容器、元素回未归档', () => {
+    const doc = makeDoc([
+      image('e-parent', 150, 150, 20, 20),
+      image('e-child-a', 20, 20, 20, 20),
+      image('e-child-b', 120, 20, 20, 20),
+    ]);
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0, 200, 200), category.id, '上衣');
+    const childA = createContainerInDoc(doc, {
+      shape: rect(10, 10, 60, 60),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    const childB = createContainerInDoc(doc, {
+      shape: rect(110, 10, 60, 60),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    associateElementsInDoc(doc, parent.id, ['e-parent']);
+    parent.elementIds = parent.elementIds.filter((id) => id !== 'e-child-a');
+    const childImpact = containerDeleteImpact(doc, childA.id);
+    expect(childImpact).toMatchObject({ containers: 1, children: 0, links: 1 });
+    deleteContainerInDoc(doc, childA.id);
+    expect(containerChildrenOf(doc, parent.id).map((item) => item.id)).toEqual([childB.id]);
+    expect(doc.elements).toHaveLength(3);
+    expect(unarchivedElements(doc).map((element) => element.id)).toEqual(['e-child-a']);
+
+    const parentImpact = containerDeleteImpact(doc, parent.id);
+    expect(parentImpact).toMatchObject({
+      containers: 2,
+      children: 1,
+      links: 3,
+      elements: 2,
+      newlyUnarchived: 2,
+    });
+    deleteContainerInDoc(doc, parent.id);
+    expect(doc.containers).toHaveLength(0);
+    expect(doc.elements).toHaveLength(3);
+    expect(unarchivedElements(doc)).toHaveLength(3);
+  });
+
+  it('删类别保留容器：父子结构保留、categoryId 一起置空；一起删则全删', () => {
+    const doc = makeDoc();
+    const category = addCategory(doc, '巫女服');
+    const parent = addContainer(doc, rect(0, 0), category.id, '上衣');
+    const child = createContainerInDoc(doc, {
+      shape: rect(10, 10, 60, 60),
+      categoryId: category.id,
+      parentId: parent.id,
+    });
+    const snapshot = structuredClone(doc);
+    deleteCategoryInDoc(doc, category.id, 'keep-containers');
+    expect(doc.containers).toHaveLength(2);
+    expect(doc.containers.every((container) => container.categoryId === null)).toBe(true);
+    expect(doc.containers.find((container) => container.id === child.id)?.parentId).toBe(parent.id);
+    expect(buildPartitionTree(doc, CHARACTER).uncategorized[0].children).toHaveLength(1);
+    expect(snapshot.containers).toHaveLength(2);
+
+    const second = structuredClone(doc);
+    doc.categories.push({ ...category, id: 'cat-2', order: 1 });
+    doc.containers.forEach((container) => {
+      container.categoryId = 'cat-2';
+    });
+    deleteCategoryInDoc(doc, 'cat-2', 'delete-containers');
+    expect(doc.containers).toHaveLength(0);
+    expect(second.containers).toHaveLength(2);
+  });
+});
+
+
 
 describe('P2 名称查重、自动关联、补挂与删除容器', () => {
   it('同一收藏品下同名类别被阻止；同名容器按类别分组阻止', () => {
@@ -395,7 +731,7 @@ describe('P2 名称查重、自动关联、补挂与删除容器', () => {
       first.id,
       second.id,
     ]);
-    expect(containerDeleteImpact(doc, first.id)).toEqual({ links: 1, newlyUnarchived: 0 });
+    expect(containerDeleteImpact(doc, first.id)).toMatchObject({ links: 1, newlyUnarchived: 0 });
     deleteContainerInDoc(doc, first.id);
     expect(unarchivedElements(doc)).toHaveLength(0);
   });
@@ -404,7 +740,13 @@ describe('P2 名称查重、自动关联、补挂与删除容器', () => {
     const doc = makeDoc([image('one', 0, 0, 100, 100)]);
     const container = addContainer(doc, rect(0, 0, 200, 200));
     expect(unarchivedElements(doc)).toHaveLength(0);
-    expect(containerDeleteImpact(doc, container.id)).toEqual({ links: 1, newlyUnarchived: 1 });
+    expect(containerDeleteImpact(doc, container.id)).toMatchObject({
+      containers: 1,
+      children: 0,
+      links: 1,
+      elements: 1,
+      newlyUnarchived: 1,
+    });
     deleteContainerInDoc(doc, container.id);
     expect(doc.containers).toHaveLength(0);
     expect(doc.elements.map((element) => element.id)).toEqual(['one']);
@@ -469,35 +811,45 @@ describe('P2 清单勾选、增删改排序', () => {
 
 /* ------------------------------ 顺序与容器组 ---------------------------- */
 
-describe('P2 顺序与容器跨组移动', () => {
-  it('类别全局章序按槽位重排；容器跨类别后两组重排', () => {
+describe('P2d 树内跨类别拒绝与同组排序', () => {
+  it('容器跨类别拖动被拒绝，文档不变', () => {
     const doc = makeDoc();
     const outfit = addCategory(doc, '巫女服');
     const action = addCategory(doc, '拔刀', 'action');
     const first = addContainer(doc, rect(0, 0), outfit.id, '上衣层');
     const second = addContainer(doc, rect(300, 0), outfit.id, '腰部');
-    const target = addContainer(doc, rect(600, 0), action.id, '起手');
-
-    moveContainerInDoc(doc, second.id, action.id, target.id, 'before');
-    expect(second.categoryId).toBe(action.id);
-    expect(second.order).toBe(1);
-    expect(target.order).toBe(2);
+    addContainer(doc, rect(600, 0), action.id, '起手');
+    const snapshot = structuredClone(doc);
+    expect(() => moveContainerInDoc(doc, second.id, action.id, null, 'end')).toThrow(
+      '容器不能跨类别拖动',
+    );
+    expect(doc).toEqual(snapshot);
     expect(first.order).toBe(1);
-    expect(containersOfCategoryIds(doc, action.id)).toEqual([second.id, target.id]);
+    expect(second.order).toBe(2);
   });
 
-  it('容器拖到新组标题冲突时拒绝，文档不变；检查器改类别成功后重排', () => {
+  it('同一类别顶层容器排序只改顶层 order', () => {
+    const doc = makeDoc();
+    const category = addCategory(doc, '巫女服');
+    const first = addContainer(doc, rect(0, 0), category.id, '上衣层');
+    const second = addContainer(doc, rect(300, 0), category.id, '腰部');
+    moveContainerInDoc(doc, second.id, category.id, first.id, 'before');
+    expect(second.order).toBe(1);
+    expect(first.order).toBe(2);
+    expect(containersOfCategoryIds(doc, category.id)).toEqual([second.id, first.id]);
+  });
+
+  it('检查器改类别只允许独立容器；标题冲突拒绝', () => {
     const doc = makeDoc();
     const first = addCategory(doc, '巫女服');
     const second = addCategory(doc, '战斗服');
     const moving = addContainer(doc, rect(0, 0), first.id, '外层');
     const staying = addContainer(doc, rect(300, 0), first.id, '腰部');
     addContainer(doc, rect(600, 0), second.id, '上衣层');
-    const before = structuredClone(doc);
-    expect(() => moveContainerInDoc(doc, moving.id, second.id, null, 'end')).not.toThrow();
-    expect(doc).not.toEqual(before);
+    moveContainerToCategoryInDoc(doc, moving.id, second.id);
     expect(moving.categoryId).toBe(second.id);
     expect(staying.order).toBe(1);
+    expect(moving.order).toBe(2);
 
     const another = addContainer(doc, rect(900, 0), first.id, '配饰');
     addContainer(doc, rect(1200, 0), second.id, '配饰');
@@ -555,7 +907,8 @@ describe('P2 删类别二选一；元素不丢；快照可撤销', () => {
       elementIds: [],
     });
     const tree = buildPartitionTree(doc, CHARACTER);
-    expect(tree.uncategorized.map((container) => container.title)).toEqual(['孤儿容器']);
+    expect(tree.uncategorized.map((node) => node.container.title)).toEqual(['孤儿容器']);
+    expect(tree.uncategorizedContainerCount).toBe(1);
     expect(effectiveCategoryId(doc, doc.containers[0])).toBeNull();
     expect(uncategorizedContainerCount(doc)).toBe(1);
   });
@@ -662,12 +1015,24 @@ describe('100 容器 + 500 元素的结构树与关联仍可用', () => {
     }
     const tree = buildPartitionTree(doc, CHARACTER);
     expect(tree.groups[0].nodes[0].containers).toHaveLength(100);
+    expect(tree.groups[0].nodes[0].containerCount).toBe(100);
     expect(doc.containers).toHaveLength(100);
     expect(doc.containers[0].elementIds.length).toBeGreaterThan(0);
 
     doc.elements.push(image('late', 10, 10, 10, 10));
     expect(refillContainerInDoc(doc, doc.containers[0].id)).toBe(1);
     expect(doc.containers[0].elementIds).toContain('late');
+
+    const child = createContainerInDoc(doc, {
+      shape: rect(20, 20, 60, 60),
+      categoryId: category.id,
+      parentId: doc.containers[0].id,
+    });
+    const treeWithChild = buildPartitionTree(doc, CHARACTER);
+    expect(treeWithChild.groups[0].nodes[0].containerCount).toBe(101);
+    expect(treeWithChild.groups[0].nodes[0].containers[0].children[0].container.id).toBe(
+      child.id,
+    );
   });
 });
 

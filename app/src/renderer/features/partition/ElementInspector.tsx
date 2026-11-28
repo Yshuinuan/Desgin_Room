@@ -12,7 +12,11 @@ import {
   associateElementsToCurrentContainer,
   toggleElementAssociation,
 } from './partitionCommands';
-import { elementLabel } from './partitionLogic';
+import {
+  containerNumber,
+  containerParentOf,
+  elementLabel,
+} from './partitionLogic';
 import { partitionUiActions } from './partitionStore';
 import { Section } from './partitionUi';
 import './partition.css';
@@ -26,10 +30,15 @@ function containerText(doc: CanvasDoc, container: Container): string {
   const category = container.categoryId
     ? doc.categories.find((item) => item.id === container.categoryId)
     : undefined;
-  return `${category ? category.name : '未分类'} / ${container.title || '（未命名容器）'}`;
+  const parent = containerParentOf(doc, container);
+  const number = containerNumber(doc, container.id);
+  const title = container.title || '（未命名容器）';
+  return parent
+    ? `${category ? category.name : '未分类'} / ${parent.title} › ${number} ${title}（子容器）`
+    : `${category ? category.name : '未分类'} / ${number} ${title}`;
 }
 
-function CurrentContainerEntry({ container }: { container: Container | null }) {
+function CurrentContainerEntry({ container, number }: { container: Container | null; number: string }) {
   if (!container) return null;
   return (
     <button
@@ -39,7 +48,10 @@ function CurrentContainerEntry({ container }: { container: Container | null }) {
       title="切到容器检查器"
     >
       <span className="qws-partition-current-container__label">当前容器</span>
-      <span className="qws-partition-current-container__name">{container.title}</span>
+      <span className="qws-partition-current-container__name">
+        {number ? `${number} ` : ''}
+        {container.title}
+      </span>
       <span className="qws-partition-current-container__arrow">打开容器检查器 →</span>
     </button>
   );
@@ -82,7 +94,10 @@ export function ElementInspector({ elements, currentContainer }: ElementInspecto
         <div className="qws-partition-element-title">{elementLabel(single)}</div>
         <p className="qws-partition-hint">划分态元素只读；这里只改它和容器的关联。</p>
 
-        <CurrentContainerEntry container={currentContainer} />
+        <CurrentContainerEntry
+          container={currentContainer}
+          number={currentContainer ? containerNumber(doc, currentContainer.id) : ''}
+        />
 
         <Section title="被这些容器关联" extra={`${singleContainers.length} 个`}>
           {doc.containers.length === 0 ? (
@@ -167,7 +182,10 @@ export function ElementInspector({ elements, currentContainer }: ElementInspecto
         )}
       </div>
 
-      <CurrentContainerEntry container={currentContainer} />
+      <CurrentContainerEntry
+        container={currentContainer}
+        number={currentContainer ? containerNumber(doc, currentContainer.id) : ''}
+      />
 
       <Section title="选中内容">
         <div className="qws-partition-linked">
@@ -190,7 +208,14 @@ export function ElementInspector({ elements, currentContainer }: ElementInspecto
                 <span className="qws-partition-linked__meta">
                   {containers.length === 0
                     ? '未归档'
-                    : containers.map((container) => container.title).join('、')}
+                    : containers
+                        .map((container) => {
+                          const parent = containerParentOf(doc, container);
+                          return parent
+                            ? `${parent.title} › ${container.title}（子）`
+                            : container.title;
+                        })
+                        .join('、')}
                 </span>
               </button>
             );

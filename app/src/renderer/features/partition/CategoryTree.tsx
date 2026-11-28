@@ -45,11 +45,15 @@ import {
 } from './partitionCommands';
 import {
   buildPartitionTree,
+  containerChildrenOf,
+  containerDropRejection,
+  containerParentOf,
   effectiveCategoryId,
   UNCATEGORIZED_KEY,
   validateCategoryName,
   validateContainerTitle,
   type CategoryTreeNode,
+  type ContainerTreeNode,
   type DropPosition,
 } from './partitionLogic';
 import { partitionUiActions, useCurrentKind, usePartitionUiStore } from './partitionStore';
@@ -60,10 +64,12 @@ import './partition.css';
 
 type DragItem = { kind: 'category' | 'container'; id: string };
 
+type ContainerDropPosition = 'inside' | 'before' | 'after' | 'end';
+
 type DropTarget =
   | { kind: 'category'; id: string; position: DropPosition }
-  | { kind: 'container'; id: string; position: DropPosition }
-  | { kind: 'uncategorized' };
+  | { kind: 'container'; id: string; position: ContainerDropPosition }
+  | { kind: 'uncategorized'; position: 'end' };
 
 interface RenameState {
   kind: 'category' | 'container';
@@ -88,6 +94,7 @@ export function CategoryTree() {
   const containerIds = useSelectionStore((state) => state.containerIds);
   const selectedCategoryId = usePartitionUiStore((state) => state.selectedCategoryId);
   const collapsedCategoryIds = usePartitionUiStore((state) => state.collapsedCategoryIds);
+  const collapsedContainerIds = usePartitionUiStore((state) => state.collapsedContainerIds);
   const uncategorizedCollapsed = usePartitionUiStore((state) => state.uncategorizedCollapsed);
   const navigate = useNavigate();
   const { kind, loading: kindsLoading, error: kindsError } = useCurrentKind();
@@ -155,6 +162,8 @@ export function CategoryTree() {
       if (container) {
         const context = effectiveCategoryId(doc, container);
         if (context) partitionUiActions.expandCategory(context);
+        const parent = containerParentOf(doc, container);
+        if (parent) partitionUiActions.expandContainer(parent.id);
         partitionUiActions.selectContainer(container.id, context);
         partitionUiActions.setFocus('container');
       }
@@ -181,7 +190,7 @@ export function CategoryTree() {
         ? uncategorizedRef.current
         : rowRefs.current.get(targetId) ?? null;
     node?.scrollIntoView({ block: 'nearest' });
-  }, [containerIds, selectedCategoryId]);
+  }, [containerIds, selectedCategoryId, collapsedContainerIds, uncategorizedCollapsed]);
 
   const allCategoryIds = useMemo(
     () => (doc ? doc.categories.map((category) => category.id) : []),
@@ -251,13 +260,32 @@ export function CategoryTree() {
     return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
   };
 
+  const containerDropPositionOf = (event: ReactDragEvent<HTMLElement>): ContainerDropPosition => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / Math.max(rect.height, 1);
+    if (ratio < 0.3) return 'before';
+    if (ratio > 0.7) return 'after';
+    return 'inside';
+  };
+
+  const draggedContainer = (): Container | null => {
+    const dragged = dragRef.current;
+    if (!dragged || dragged.kind !== 'container' || !doc) return null;
+    return doc.containers.find((container) => container.id === dragged.id) ?? null;
+  };
+
   const handleCategoryDragOver = (
     event: ReactDragEvent<HTMLElement>,
     node: CategoryTreeNode,
+    allowCategoryDrag = true,
   ): void => {
     const dragged = dragRef.current;
     if (!dragged) return;
     if (dragged.kind === 'category') {
+      if (!allowCategoryDrag) {
+        setDropTarget(null);
+        return;
+      }
       const draggedCategory = doc?.categories.find((category) => category.id === dragged.id);
       if (!draggedCategory || categoryKindId(draggedCategory) !== categoryKindId(node.category)) return;
       if (dragged.id === node.category.id) return;
@@ -267,6 +295,7 @@ export function CategoryTree() {
       setDropTarget({ kind: 'category', id: node.category.id, position: dropPositionOf(event) });
       return;
     }
+    // 容器拖到类别行/空白：作为该类别顶层容器末尾；跨类别由命令层拒绝并提示。
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
@@ -275,24 +304,28 @@ export function CategoryTree() {
 
   const handleContainerDragOver = (
     event: ReactDragEvent<HTMLElement>,
-    container: Container,
+    node: ContainerTreeNode,
   ): void => {
-    const dragged = dragRef.current;
-    if (!dragged || dragged.kind !== 'container') return;
-    if (dragged.id === container.id) return;
-    event.preventDefault();
+    const dragged = draggedContainer();
+    if (!dragged) return;
     event.stopPropagation();
+    if (dragged.id === node.container.id) return;
+    event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    setDropTarget({ kind: 'container', id: container.id, position: dropPositionOf(event) });
+    setDropTarget({
+      kind: 'container',
+      id: node.container.id,
+      position: containerDropPositionOf(event),
+    });
   };
 
   const handleUncategorizedDragOver = (event: ReactDragEvent<HTMLElement>): void => {
-    const dragged = dragRef.current;
-    if (!dragged || dragged.kind !== 'container') return;
+    const dragged = draggedContainer();
+    if (!dragged) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    setDropTarget({ kind: 'uncategorized' });
+    setDropTarget({ kind: 'uncategorized', position: 'end' });
   };
 
   const handleDrop = (event: ReactDragEvent<HTMLElement>): void => {
@@ -308,7 +341,7 @@ export function CategoryTree() {
 
     if (dragged.kind === 'category') {
       if (target.kind !== 'category') return;
-      if (target.id === dragged.id || target.position === 'end') return;
+      if (target.id === dragged.id || target.position === 'end' || target.position === 'inside') return;
       void moveCategory(dragged.id, target.id, target.position);
       return;
     }
@@ -327,11 +360,35 @@ export function CategoryTree() {
         dragged.id,
         effectiveCategoryId(doc, targetContainer),
         target.id,
-        target.position === 'end' ? 'after' : target.position,
+        target.position,
       );
       return;
     }
     void moveContainer(dragged.id, null, null, 'end');
+  };
+
+  const dropRejectionForContainer = (node: ContainerTreeNode): string | null => {
+    if (!doc || dropTarget?.kind !== 'container' || dropTarget.id !== node.container.id) return null;
+    const dragged = draggedContainer();
+    if (!dragged) return null;
+    return containerDropRejection(
+      doc,
+      dragged.id,
+      effectiveCategoryId(doc, node.container),
+      node.container.id,
+      dropTarget.position,
+    );
+  };
+
+  const dropRejectionForCategory = (categoryId: string): string | null => {
+    if (!doc || dragItem?.kind !== 'container' || dropTarget?.kind !== 'category') return null;
+    if (dropTarget.id !== categoryId) return null;
+    return containerDropRejection(doc, dragItem.id, categoryId, null, 'end');
+  };
+
+  const dropRejectionForUncategorized = (): string | null => {
+    if (!doc || dragItem?.kind !== 'container' || dropTarget?.kind !== 'uncategorized') return null;
+    return containerDropRejection(doc, dragItem.id, null, null, 'end');
   };
 
   const categoryMenu = (event: ReactMouseEvent<HTMLElement>, node: CategoryTreeNode): void => {
@@ -374,6 +431,8 @@ export function CategoryTree() {
     event.preventDefault();
     event.stopPropagation();
     const context = doc ? effectiveCategoryId(doc, container) : null;
+    const child = doc ? containerParentOf(doc, container) !== null : false;
+    const children = doc ? containerChildrenOf(doc, container.id).length : 0;
     const select = (): void => partitionUiActions.selectContainer(container.id, context);
     const items: ContextMenuEntry[] = [
       { id: 'select-container', label: '选中此容器', onSelect: select },
@@ -390,17 +449,30 @@ export function CategoryTree() {
           refillCurrentContainer();
         },
       },
+    ];
+    if (child) {
+      items.push({
+        id: 'promote-container',
+        label: '提为顶层容器',
+        onSelect: () => {
+          if (doc) {
+            void moveContainer(container.id, effectiveCategoryId(doc, container), null, 'end');
+          }
+        },
+      });
+    }
+    items.push(
       { id: 'separator', separator: true },
       {
         id: 'delete-container',
-        label: '删除容器',
+        label: children > 0 ? `删除容器（含 ${children} 个子容器）` : '删除容器',
         danger: true,
         onSelect: () => {
           select();
           void deleteContainer(container.id);
         },
       },
-    ];
+    );
     openContextMenu(event.clientX, event.clientY, items);
   };
 
@@ -441,63 +513,99 @@ export function CategoryTree() {
     </span>
   );
 
-  const renderContainerRow = (container: Container): ReactElement => {
+  const renderContainerNode = (node: ContainerTreeNode): ReactElement => {
+    const { container, number } = node;
     const selected = selectedContainerSet.has(container.id);
     const color = CONTAINER_COLORS[container.colorIndex] ?? CONTAINER_COLORS[0];
-    const isDropBefore =
-      dropTarget?.kind === 'container' &&
-      dropTarget.id === container.id &&
-      dropTarget.position === 'before';
-    const isDropAfter =
-      dropTarget?.kind === 'container' &&
-      dropTarget.id === container.id &&
-      dropTarget.position === 'after';
+    const child = containerParentOf(doc!, container) !== null;
+    const hasChildren = node.children.length > 0;
+    const expanded = !collapsedContainerIds.includes(container.id);
     const isRenaming = renaming?.kind === 'container' && renaming.id === container.id;
-    const context = doc ? effectiveCategoryId(doc, container) : null;
+    const dropPosition =
+      dropTarget?.kind === 'container' && dropTarget.id === container.id
+        ? dropTarget.position
+        : null;
+    const rejection = dropRejectionForContainer(node);
+    const isDropBefore = dropPosition === 'before';
+    const isDropAfter = dropPosition === 'after';
+    const isDropInside = dropPosition === 'inside';
 
     return (
-      <div
-        key={container.id}
-        ref={(node) => {
-          if (node) rowRefs.current.set(container.id, node);
-          else rowRefs.current.delete(container.id);
-        }}
-        role="treeitem"
-        aria-selected={selected}
-        className={[
-          'qws-tree__container',
-          selected ? 'is-selected' : '',
-          dragItem?.kind === 'container' && dragItem.id === container.id ? 'is-dragging' : '',
-          isDropBefore ? 'is-drop-before' : '',
-          isDropAfter ? 'is-drop-after' : '',
-          isRenaming ? 'is-renaming' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        draggable={!isRenaming}
-        onClick={() => {
-          if (isRenaming) return;
-          partitionUiActions.selectContainer(container.id, context);
-        }}
-        onDoubleClick={(event) => {
-          event.stopPropagation();
-          startRename('container', container.id, container.title);
-        }}
-        onContextMenu={(event) => containerMenu(event, container)}
-        onDragStart={(event) => beginDrag(event, { kind: 'container', id: container.id })}
-        onDragEnd={clearDrag}
-        onDragOver={(event) => handleContainerDragOver(event, container)}
-        onDrop={handleDrop}
-      >
-        <span className="qws-tree__container-dot" style={diamondStyle(color)} aria-hidden="true" />
-        {isRenaming ? (
-          renderRenameInput(renaming)
-        ) : (
-          <span className="qws-tree__container-title">{container.title || '（未命名容器）'}</span>
+      <div className="qws-tree__container-block" key={container.id}>
+        <div
+          ref={(element) => {
+            if (element) rowRefs.current.set(container.id, element);
+            else rowRefs.current.delete(container.id);
+          }}
+          role="treeitem"
+          aria-selected={selected}
+          aria-level={child ? 2 : 1}
+          aria-expanded={hasChildren ? expanded : undefined}
+          data-container-child={child ? 'true' : undefined}
+          className={[
+            'qws-tree__container',
+            child ? 'qws-tree__container--child' : '',
+            selected ? 'is-selected' : '',
+            dragItem?.kind === 'container' && dragItem.id === container.id ? 'is-dragging' : '',
+            isDropBefore ? 'is-drop-before' : '',
+            isDropAfter ? 'is-drop-after' : '',
+            isDropInside ? 'is-drop-inside' : '',
+            rejection ? 'is-drop-forbidden' : '',
+            isRenaming ? 'is-renaming' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          draggable={!isRenaming}
+          onClick={() => {
+            if (isRenaming) return;
+            const context = doc ? effectiveCategoryId(doc, container) : null;
+            partitionUiActions.selectContainer(container.id, context);
+          }}
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            startRename('container', container.id, container.title);
+          }}
+          onContextMenu={(event) => containerMenu(event, container)}
+          onDragStart={(event) => beginDrag(event, { kind: 'container', id: container.id })}
+          onDragEnd={clearDrag}
+          onDragOver={(event) => handleContainerDragOver(event, node)}
+          onDrop={handleDrop}
+        >
+          {hasChildren ? (
+            <button
+              type="button"
+              className="qws-tree__chevron qws-tree__container-chevron"
+              aria-label={expanded ? '收起子容器' : '展开子容器'}
+              tabIndex={-1}
+              onClick={(event) => {
+                event.stopPropagation();
+                partitionUiActions.toggleContainerCollapsed(container.id);
+              }}
+            >
+              {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+            </button>
+          ) : (
+            <span className="qws-tree__container-chevron qws-tree__container-chevron--empty" />
+          )}
+          <span className="qws-tree__container-number">{number}</span>
+          <span className="qws-tree__container-dot" style={diamondStyle(color)} aria-hidden="true" />
+          {isRenaming ? (
+            renderRenameInput(renaming)
+          ) : (
+            <span className="qws-tree__container-title">{container.title || '（未命名容器）'}</span>
+          )}
+          {isDropInside && (
+            <span className="qws-tree__drop-hint">{rejection ?? '放入容器'}</span>
+          )}
+          <span className="qws-tree__container-count" title="直接关联元素数">
+            {container.elementIds.length}
+          </span>
+        </div>
+        {hasChildren && expanded && (
+          <div className="qws-tree__children">
+            {node.children.map(renderContainerNode)}
+          </div>
         )}
-        <span className="qws-tree__container-count" title="关联元素数">
-          {container.elementIds.length}
-        </span>
       </div>
     );
   };
@@ -509,7 +617,7 @@ export function CategoryTree() {
     const complete = progress.total > 0 && progress.checked === progress.total;
     const firstColor =
       node.containers.length > 0
-        ? CONTAINER_COLORS[node.containers[0].colorIndex] ?? CONTAINER_COLORS[0]
+        ? CONTAINER_COLORS[node.containers[0].container.colorIndex] ?? CONTAINER_COLORS[0]
         : null;
     const isDropBefore =
       dropTarget?.kind === 'category' &&
@@ -523,13 +631,14 @@ export function CategoryTree() {
       dragItem?.kind === 'category';
     const isContainerDrop =
       dropTarget?.kind === 'category' && dropTarget.id === category.id && dragItem?.kind === 'container';
+    const containerDropRejection = dropRejectionForCategory(category.id);
     const isRenaming = renaming?.kind === 'category' && renaming.id === category.id;
 
     return (
       <div className="qws-tree__category-block" key={category.id}>
         <div
-          ref={(node2) => {
-            if (node2) rowRefs.current.set(category.id, node2);
+          ref={(element) => {
+            if (element) rowRefs.current.set(category.id, element);
             else rowRefs.current.delete(category.id);
           }}
           role="treeitem"
@@ -543,6 +652,7 @@ export function CategoryTree() {
             isDropBefore ? 'is-drop-before' : '',
             isDropAfter ? 'is-drop-after' : '',
             isContainerDrop ? 'is-drop-end' : '',
+            isContainerDrop && containerDropRejection ? 'is-drop-forbidden' : '',
             isRenaming ? 'is-renaming' : '',
           ]
             .filter(Boolean)
@@ -590,16 +700,23 @@ export function CategoryTree() {
               <EyeOff size={12} />
             </span>
           )}
+          {isContainerDrop && containerDropRejection && (
+            <span className="qws-tree__drop-hint">{containerDropRejection}</span>
+          )}
           <span className={`qws-tree__progress${complete ? ' is-complete' : ''}`}>
             {progress.checked}/{progress.total}
           </span>
         </div>
         {expanded && (
-          <div className="qws-tree__containers">
+          <div
+            className="qws-tree__containers"
+            onDragOver={(event) => handleCategoryDragOver(event, node, false)}
+            onDrop={handleDrop}
+          >
             {node.containers.length === 0 ? (
               <div className="qws-tree__empty-row">还没有容器</div>
             ) : (
-              node.containers.map(renderContainerRow)
+              node.containers.map(renderContainerNode)
             )}
           </div>
         )}
@@ -678,6 +795,7 @@ export function CategoryTree() {
                 'qws-tree__group-title--button',
                 selectedCategoryId === UNCATEGORIZED_KEY ? 'is-selected' : '',
                 dropTarget?.kind === 'uncategorized' ? 'is-drop-end' : '',
+                dropRejectionForUncategorized() ? 'is-drop-forbidden' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -698,14 +816,27 @@ export function CategoryTree() {
                 {uncategorizedCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
               </button>
               <span>未分类</span>
-              <span className="qws-tree__group-count">{tree.uncategorized.length} 个容器</span>
+              <span className="qws-tree__group-count">
+                {tree.uncategorizedContainerCount} 个容器
+              </span>
+              {dropRejectionForUncategorized() && (
+                <span className="qws-tree__drop-hint">{dropRejectionForUncategorized()}</span>
+              )}
               {uncategorizedOnly > 0 && (
                 <span className="qws-tree__group-warn" title="只被未归类容器关联，不算未归档">
                   {uncategorizedOnly} 元素仅在此
                 </span>
               )}
             </div>
-            {!uncategorizedCollapsed && tree.uncategorized.map(renderContainerRow)}
+            {!uncategorizedCollapsed && (
+              <div
+                className="qws-tree__containers"
+                onDragOver={handleUncategorizedDragOver}
+                onDrop={handleDrop}
+              >
+                {tree.uncategorized.map(renderContainerNode)}
+              </div>
+            )}
           </section>
         )}
       </div>

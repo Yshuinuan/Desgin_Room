@@ -6,7 +6,7 @@
  * - 删除容器 / 类别先确认并显示影响数量（R11）。
  */
 
-import type { CanvasDoc, ContainerShape, KindConfig, Point } from '../../../shared/types';
+import type { CanvasDoc, Container, ContainerShape, KindConfig, Point } from '../../../shared/types';
 import { characterActions, useCharacterStore } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
 import { confirm, toast } from '../../stores/uiStore';
@@ -15,6 +15,8 @@ import {
   associateElementsInDoc,
   categoryDeleteBlockReason,
   categoryDeleteImpact,
+  containerDeleteImpact,
+  containerSubtreeIds,
   createCategoryInDoc,
   createContainerInDoc,
   deleteCategoryInDoc,
@@ -29,6 +31,7 @@ import {
   refillContainerInDoc,
   removeAssociationInDoc,
   resolveKindConfig,
+  setContainerParentInDoc,
   setElementAssociationInDoc,
   updateCategoryInDoc,
   updateChecklistItemInDoc,
@@ -37,7 +40,6 @@ import {
   validateCategoryName,
   validateCategoryPreset,
   validateContainerTitle,
-  containerDeleteImpact,
   UNCATEGORIZED_KEY,
   type CategoryPatch,
   type ContainerPatch,
@@ -227,19 +229,41 @@ export interface CreateContainerResult {
   id?: string;
 }
 
-/** 按当前选中类别创建容器（未选类别则归未分类），创建时做一次自动关联。 */
+/** 按当前选中类别创建容器（未选类别则归未分类）；可选「父容器」建子，创建时自动关联一次。 */
 export function createContainer(shape: ContainerShape): CreateContainerResult {
   const doc = currentDoc();
   if (!doc) return { ok: false, error: '角色尚未加载完成' };
-  const selected = usePartitionUiStore.getState().selectedCategoryId;
+  const state = usePartitionUiStore.getState();
+  const selected = state.selectedCategoryId;
   const categoryId =
     selected && selected !== UNCATEGORIZED_KEY && doc.categories.some((item) => item.id === selected)
       ? selected
       : null;
+  const parentId = state.childParentId;
+  let parent: Container | null = null;
+  if (parentId) {
+    const candidate = doc.containers.find((container) => container.id === parentId);
+    if (!candidate) {
+      partitionUiActions.clearChildParent();
+      return { ok: false, error: '父容器已不存在，已取消子容器模式' };
+    }
+    if (candidate.parentId !== undefined && candidate.parentId !== null) {
+      return { ok: false, error: '最多两层：父容器本身不能再有父容器' };
+    }
+    if ((candidate.categoryId ?? null) !== categoryId) {
+      partitionUiActions.clearChildParent();
+      return { ok: false, error: '父容器不在当前类别，已取消子容器模式，请重新选择父容器' };
+    }
+    parent = candidate;
+  }
 
   let createdId: string | null = null;
   const error = commitDoc((draft) => {
-    const container = createContainerInDoc(draft, { shape, categoryId });
+    const container = createContainerInDoc(draft, {
+      shape,
+      categoryId,
+      parentId: parent?.id ?? null,
+    });
     createdId = container.id;
   });
   if (error) return { ok: false, error };
@@ -247,7 +271,13 @@ export function createContainer(shape: ContainerShape): CreateContainerResult {
 
   partitionUiActions.selectContainer(createdId, groupContext(categoryId));
   partitionUiActions.setTool('select');
-  toast('已创建容器，落在容器内的元素已自动关联', 'success');
+  if (parent) partitionUiActions.expandContainer(parent.id);
+  toast(
+    parent
+      ? `已在「${parent.title}」下创建子容器，落在子容器内的元素已自动关联`
+      : '已创建容器，落在容器内的元素已自动关联',
+    'success',
+  );
   return { ok: true, id: createdId };
 }
 
@@ -265,13 +295,15 @@ export function deleteContainer(containerId: string): Promise<boolean> {
     const container = doc?.containers.find((item) => item.id === containerId);
     if (!doc || !container) return false;
     const impact = containerDeleteImpact(doc, containerId);
-    const extra =
+    const subtree = new Set(containerSubtreeIds(doc, containerId));
+    const childText = impact.children > 0 ? `及其 ${impact.children} 个子容器` : '';
+    const unarchivedText =
       impact.newlyUnarchived > 0
         ? `；其中 ${impact.newlyUnarchived} 个元素会变成未归档`
         : '';
     const accepted = await confirm({
-      title: '删除容器？',
-      message: `「${container.title}」将从报告与画布移除，${impact.links} 条关联会解除，元素保留${extra}。`,
+      title: impact.children > 0 ? '删除父容器及其子容器？' : '删除容器？',
+      message: `「${container.title}」${childText}将从报告与画布移除，${impact.links} 条关联会解除，${impact.elements} 个元素保留${unarchivedText}。`,
       confirmLabel: '删除容器',
       danger: true,
     });
@@ -279,13 +311,25 @@ export function deleteContainer(containerId: string): Promise<boolean> {
     const error = commitDoc((draft) => deleteContainerInDoc(draft, containerId));
     if (error) return false;
     const selected = useSelectionStore.getState().containerIds;
-    if (selected.includes(containerId)) {
-      selectionActions.setContainers(selected.filter((id) => id !== containerId));
+    const remaining = selected.filter((id) => !subtree.has(id));
+    if (remaining.length !== selected.length) selectionActions.setContainers(remaining);
+    if (usePartitionUiStore.getState().childParentId === containerId) {
+      partitionUiActions.clearChildParent();
     }
     if (usePartitionUiStore.getState().focus === 'container') partitionUiActions.fallbackFocus();
-    toast(`已删除容器「${container.title}」，元素未删除`, 'success');
+    toast(
+      impact.children > 0
+        ? `已删除「${container.title}」及其 ${impact.children} 个子容器，元素未删除`
+        : `已删除容器「${container.title}」，元素未删除`,
+      'success',
+    );
     return true;
   })();
+}
+
+/** 检查器改父：null = 提为顶层；树拖拽之外的另一种入口。 */
+export function setContainerParent(containerId: string, parentId: string | null): boolean {
+  return commitDoc((draft) => setContainerParentInDoc(draft, containerId, parentId)) === null;
 }
 
 export function moveContainerToCategory(containerId: string, categoryId: string | null): boolean {
@@ -314,6 +358,12 @@ export async function moveContainer(
     moveContainerInDoc(draft, containerId, targetCategoryId, targetContainerId, position),
   );
   if (error) return false;
+  if (position === 'inside' && targetContainerId) {
+    partitionUiActions.expandContainer(targetContainerId);
+  }
+  if (position === 'inside' && usePartitionUiStore.getState().childParentId === containerId) {
+    partitionUiActions.clearChildParent();
+  }
   const saved = await characterActions.forceSave();
   if (!saved) {
     characterActions.undo();
