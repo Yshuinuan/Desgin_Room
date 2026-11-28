@@ -10,12 +10,17 @@ import type { Recognition, SettingsUpdate } from './ai';
 import type {
   AppSettings,
   CanvasDoc,
+  CategoryPreset,
   CharacterMeta,
   CharacterSummary,
   ChecklistTemplate,
   Id,
+  KindConfig,
+  KindStructure,
+  MigrationRecord,
   Term,
   TermKind,
+  TermKindOption,
   TermReferenceImage,
   TermReferenceLocation,
   TermWithStats,
@@ -47,6 +52,12 @@ export interface AppInfo {
   writable: boolean;
   dataVersion: number;
   schemaVersion: number;
+  /** 品类配置版本（v3 为 1）。 */
+  kindsVersion?: number;
+  /** 旧数据迁移备份目录（不存在时为 null）。 */
+  backupDir?: string | null;
+  /** 迁移记录（仅迁移成功的一次有值）。 */
+  migration?: MigrationRecord | null;
   appVersion: string;
   electronVersion: string;
   platform: string;
@@ -97,15 +108,46 @@ export interface ImportedImage {
   url: string;
 }
 
-/* ---------------------------------- 角色 --------------------------------- */
+/* ---------------------------------- 收藏品 -------------------------------- */
 
 export interface CreateCharacterInput {
   name: string;
+  /** 品类 id；缺省 `character`（兼容旧渲染层调用）。 */
+  kindId?: string;
   source?: string;
   aliases?: string[];
   tags?: string[];
   summary?: string;
   note?: string;
+}
+
+/* ---------------------------------- 品类 --------------------------------- */
+
+export interface CreateKindInput {
+  name: string;
+  /** 内置五类不允许新建；自定义默认 loose。 */
+  structure?: KindStructure;
+  categoryPresets?: CategoryPreset[];
+  termKinds?: TermKindOption[];
+  aiPrompt?: string;
+}
+
+export interface UpdateKindInput {
+  id: string;
+  /** 只允许改显示名 / 预设 / 词条类型 / 提示词；id、builtIn、structure 不可改。 */
+  name?: string;
+  categoryPresets?: CategoryPreset[];
+  termKinds?: TermKindOption[];
+  aiPrompt?: string;
+  /** 不传且提示词有变时自动 +1。 */
+  promptVersion?: number;
+}
+
+export interface KindsApi {
+  list(): Promise<ApiResult<KindConfig[]>>;
+  create(input: CreateKindInput): Promise<ApiResult<KindConfig>>;
+  update(input: UpdateKindInput): Promise<ApiResult<KindConfig>>;
+  remove(kindId: Id): Promise<ApiResult<null>>;
 }
 
 export interface CharacterBundle {
@@ -201,16 +243,23 @@ export interface QwsApi {
     onFlushRequest(handler: () => Promise<void> | void): () => void;
   };
   characters: {
-    list(): Promise<ApiResult<CharacterSummary[]>>;
-    /** 只读：本次扫描中无法读取的角色目录（R5 失败卡片）。 */
+    /** 收藏品列表；传 kindId 时只返回该品类（P4c 两个页签用）。 */
+    list(kindId?: Id): Promise<ApiResult<CharacterSummary[]>>;
+    /** 只读：本次扫描中无法读取的收藏品目录（R5 失败卡片）。 */
     listFailures(): Promise<ApiResult<CharacterFolderFailure[]>>;
-    /** 在系统文件管理器中显示角色目录；只接受目录名，主进程会校验仍在数据根内。 */
+    /** 在系统文件管理器中显示收藏品目录；只接受目录名，主进程会校验仍在数据根内。 */
     revealFolder(folder: string): Promise<ApiResult<null>>;
     create(input: CreateCharacterInput): Promise<ApiResult<CharacterBundle>>;
     load(characterId: Id): Promise<ApiResult<CharacterBundle>>;
     save(characterId: Id, payload: SaveCharacterPayload): Promise<ApiResult<SaveResult>>;
     remove(characterId: Id): Promise<ApiResult<null>>;
   };
+  /**
+   * 品类配置 CRUD（06 §5.5）。
+   * 注：类型上保持可选，避免破坏既有渲染层测试的 QwsApi 字面量；
+   * 实际 preload 一定提供，调用方按 `window.qws.kinds` 存在性处理或使用 `kindsApi` 助手。
+   */
+  kinds?: KindsApi;
   images: {
     pick(target: ImportTarget): Promise<ApiResult<ImagePickResult>>;
     importImage(target: ImportTarget, payload: ImportImagePayload): Promise<ApiResult<ImportedImage>>;
@@ -238,4 +287,10 @@ export interface QwsApi {
     chooseDirectory(): Promise<ApiResult<string | null>>;
     writeReport(input: WriteReportInput): Promise<ApiResult<WriteReportResult>>;
   };
+}
+
+/** 取品类 API；旧 preload / 测试桩没有该命名空间时给可读错误。 */
+export function requireKindsApi(api: QwsApi): KindsApi {
+  if (!api.kinds) throw new Error('当前预加载未提供品类配置接口，请更新到 v3');
+  return api.kinds;
 }

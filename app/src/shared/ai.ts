@@ -28,6 +28,8 @@ export interface Label {
 }
 export interface Recognition {
   previewUrl: string;
+  /** 本次识别使用的品类 id；旧缓存/旧渲染层可忽略。 */
+  kindId?: string;
   model: string;
   at: string;
   labels: Label[];

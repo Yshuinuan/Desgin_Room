@@ -1,30 +1,27 @@
-/** 模板仓库：两套全局清单模板可读可写（R11、01 §7.4）。 */
+/**
+ * 旧 templates IPC 的兼容适配层（v3）：
+ * - 读取 character 品类在 品类.json 里的 outfit/action 预设清单；
+ * - 写入也只改品类配置，不再创建或写 模板/服装.json、动作.json；
+ * - 旧模板文件由迁移一次性合并，之后保留作备份。
+ */
 
-import path from 'node:path';
-
-import { DIR_TEMPLATES, TEMPLATE_FILES } from '../../shared/constants';
+import { createBuiltinKinds } from '../../shared/kinds';
 import { defaultTemplate } from '../../shared/templates';
 import type { CategoryKind, ChecklistTemplate } from '../../shared/types';
-import { fileExists, readJsonFile, writeJsonFile } from './atomic';
+import { KindRepository } from './kindsRepo';
 import { validateTemplate } from './validate';
 
 const TEMPLATE_KINDS: CategoryKind[] = ['outfit', 'action'];
 
 export class TemplateRepository {
-  private readonly templatesDir: string;
+  private readonly kinds: KindRepository;
 
-  constructor(root: string) {
-    this.templatesDir = path.join(root, DIR_TEMPLATES);
+  constructor(root: string, kinds?: KindRepository) {
+    this.kinds = kinds ?? new KindRepository(root);
   }
 
-  /** 首次启动写入默认模板；已存在的不覆盖。 */
   async ensureDefaults(): Promise<void> {
-    for (const kind of TEMPLATE_KINDS) {
-      const filePath = this.filePathFor(kind);
-      if (!(await fileExists(filePath))) {
-        await writeJsonFile(filePath, defaultTemplate(kind));
-      }
-    }
+    return;
   }
 
   async getAll(): Promise<ChecklistTemplate[]> {
@@ -36,22 +33,29 @@ export class TemplateRepository {
   }
 
   async get(kind: CategoryKind): Promise<ChecklistTemplate> {
-    const filePath = this.filePathFor(kind);
-    if (!(await fileExists(filePath))) {
-      const fallback = defaultTemplate(kind);
-      await writeJsonFile(filePath, fallback);
-      return fallback;
+    let categoryPresets = createBuiltinKinds().find((item) => item.id === 'character')
+      ?.categoryPresets;
+    try {
+      const character = await this.kinds.get('character');
+      if (character) categoryPresets = character.categoryPresets;
+    } catch {
+      // 品类配置损坏时退回内置清单，让模板编辑器仍可打开；保存会走校验报错。
     }
-    return validateTemplate(await readJsonFile(filePath), kind);
+    const preset = categoryPresets?.find((item) => item.id === kind);
+    if (!preset) return defaultTemplate(kind);
+    return {
+      kind,
+      items: preset.checklist.map((name, index) => ({ name, order: index + 1 })),
+    };
   }
 
   async save(template: ChecklistTemplate): Promise<ChecklistTemplate> {
     const validated = validateTemplate(template, template.kind);
-    await writeJsonFile(this.filePathFor(validated.kind), validated);
+    const names = validated.items
+      .slice()
+      .sort((a, b) => a.order - b.order)
+      .map((item) => item.name);
+    await this.kinds.setCategoryPresetChecklist('character', validated.kind, names);
     return validated;
-  }
-
-  private filePathFor(kind: CategoryKind): string {
-    return path.join(this.templatesDir, TEMPLATE_FILES[kind]);
   }
 }

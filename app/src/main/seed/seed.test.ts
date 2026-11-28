@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+﻿import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -82,7 +82,7 @@ describe('种子数据（R17）', () => {
     for (const element of bundle.doc.elements) {
       if (element.type !== 'image') continue;
       const buffer = await readFile(
-        path.join(root, '角色', folder, '图片', element.fileName),
+        path.join(root, '收藏品', folder, '图片', element.fileName),
       );
       expect(buffer.subarray(0, 8)).toEqual(
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),

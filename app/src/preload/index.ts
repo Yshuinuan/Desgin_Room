@@ -12,6 +12,7 @@ import type {
   CharacterBundle,
   CharacterFolderFailure,
   CreateCharacterInput,
+  CreateKindInput,
   ImagePickResult,
   ImportedImage,
   ImportImagePayload,
@@ -22,6 +23,7 @@ import type {
   TermInput,
   TermReferencesResult,
   TermSaveResult,
+  UpdateKindInput,
   WriteReportInput,
   WriteReportResult,
 } from '../shared/ipc';
@@ -29,6 +31,7 @@ import type {
   AppSettings,
   CharacterSummary,
   ChecklistTemplate,
+  KindConfig,
   TermWithStats,
 } from '../shared/types';
 
@@ -51,6 +54,10 @@ const CHANNELS = {
   termsRemove: 'qws:terms:remove',
   termsReferences: 'qws:terms:references',
   termsImportImage: 'qws:terms:import-image',
+  kindsList: 'qws:kinds:list',
+  kindsCreate: 'qws:kinds:create',
+  kindsUpdate: 'qws:kinds:update',
+  kindsRemove: 'qws:kinds:remove',
   templatesGetAll: 'qws:templates:get-all',
   templatesSave: 'qws:templates:save',
   settingsSave: 'qws:settings:save',
@@ -88,7 +95,7 @@ const api: QwsApi = {
     },
   },
   characters: {
-    list: () => invoke<CharacterSummary[]>(CHANNELS.charactersList),
+    list: (kindId?: string) => invoke<CharacterSummary[]>(CHANNELS.charactersList, kindId),
     listFailures: () => invoke<CharacterFolderFailure[]>(CHANNELS.charactersListFailures),
     revealFolder: (folder: string) => invoke<null>(CHANNELS.charactersRevealFolder, folder),
     create: (input: CreateCharacterInput) => invoke<CharacterBundle>(CHANNELS.charactersCreate, input),
@@ -96,6 +103,12 @@ const api: QwsApi = {
     save: (characterId: string, payload: SaveCharacterPayload) =>
       invoke<SaveResult>(CHANNELS.charactersSave, characterId, payload),
     remove: (characterId: string) => invoke<null>(CHANNELS.charactersRemove, characterId),
+  },
+  kinds: {
+    list: () => invoke<KindConfig[]>(CHANNELS.kindsList),
+    create: (input: CreateKindInput) => invoke<KindConfig>(CHANNELS.kindsCreate, input),
+    update: (input: UpdateKindInput) => invoke<KindConfig>(CHANNELS.kindsUpdate, input),
+    remove: (kindId: string) => invoke<null>(CHANNELS.kindsRemove, kindId),
   },
   images: {
     pick: (target: ImportTarget) => invoke<ImagePickResult>(CHANNELS.imagesPick, target),

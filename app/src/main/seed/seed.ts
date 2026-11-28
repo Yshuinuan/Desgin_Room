@@ -131,6 +131,7 @@ function rectContainer(
     id,
     title,
     categoryId,
+    parentId: null,
     note,
     colorIndex,
     order,
@@ -218,6 +219,7 @@ export async function runSeed(options: SeedOptions): Promise<SeedResult> {
   const bundle = await service.characters.create(
     {
       name: '示例角色·巫女',
+      kindId: 'character',
       source: '雾岛物语',
       aliases: ['巫女', '神社的巫女'],
       tags: ['神社', '战斗'],
@@ -254,6 +256,7 @@ export async function runSeed(options: SeedOptions): Promise<SeedResult> {
     {
       id: 'seedcat001',
       kind: 'outfit',
+      kindId: 'outfit',
       name: '巫女服',
       typeLabel: '古装',
       aliases: ['袴装'],
@@ -266,6 +269,7 @@ export async function runSeed(options: SeedOptions): Promise<SeedResult> {
     {
       id: 'seedcat002',
       kind: 'outfit',
+      kindId: 'outfit',
       name: '战斗服',
       typeLabel: '战斗',
       aliases: [],
@@ -278,6 +282,7 @@ export async function runSeed(options: SeedOptions): Promise<SeedResult> {
     {
       id: 'seedcat003',
       kind: 'action',
+      kindId: 'action',
       name: '拔刀',
       typeLabel: '战斗',
       aliases: ['居合'],
@@ -304,6 +309,7 @@ export async function runSeed(options: SeedOptions): Promise<SeedResult> {
       id: 'seedcon002',
       title: '腰部',
       categoryId: 'seedcat001',
+      parentId: null,
       note: '',
       colorIndex: 1,
       order: 2,

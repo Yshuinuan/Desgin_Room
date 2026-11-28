@@ -1,4 +1,4 @@
-import path from 'node:path';
+﻿import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -77,7 +77,7 @@ describe('resolveQwsFile', () => {
       characterImageUrl(bundle.meta.id, characterImage.fileName),
     );
     expect(characterFile).toBeTruthy();
-    expect(characterFile).toContain(path.join('角色'));
+    expect(characterFile).toContain(path.join('收藏品'));
     expect(characterFile).toContain(path.join('图片'));
 
     const termFile = await resolveQwsFile(root, characters, termImageUrl(termImage.fileName));

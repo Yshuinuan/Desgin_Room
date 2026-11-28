@@ -4,11 +4,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AiSettings, Recognition } from '../../shared/ai';
-import { DIR_IMAGES } from '../../shared/constants';
+import { DIR_IMAGES, LEGACY_TERM_KIND_IDS } from '../../shared/constants';
+import { resolveKindPrompt } from '../../shared/kinds';
 import { isSafeFileName } from '../../shared/urls';
 import type { QwsService } from '../storage/service';
 import { serviceUrl } from '../storage/settingsRepo';
-import { parseLabels, PROMPT } from './labels';
+import { parseLabels } from './labels';
 
 type Encoder = (data: Buffer, edge: number, signal: AbortSignal) => Promise<string>;
 const httpErrors: Record<number, string> = {
@@ -23,6 +24,8 @@ async function requestLabels(
   ai: AiSettings & { apiKey: string },
   url: string,
   signal: AbortSignal,
+  prompt: string,
+  allowedTypes: ReadonlySet<string>,
 ) {
   const extras = ai.sendProviderExtras;
   const image = { url, ...(extras && { detail: ai.imageDetail }) };
@@ -40,7 +43,7 @@ async function requestLabels(
           {
             role: 'user',
             content: [
-              { type: 'text', text: PROMPT },
+              { type: 'text', text: prompt },
               { type: 'image_url', image_url: image },
             ],
           },
@@ -69,7 +72,7 @@ async function requestLabels(
   if (typeof content !== 'string') throw Error('缺少模型输出');
   // Sanitize echoes before generating diagnostic excerpts or persisting model text.
   const redact = (value: string) => value.replaceAll(url, '[图片]').replaceAll(ai.apiKey, '[隐藏]');
-  return parseLabels(content, ai.maxLabels, redact);
+  return parseLabels(content, ai.maxLabels, redact, allowedTypes);
 }
 
 export class Recognizer {
@@ -99,15 +102,25 @@ export class Recognizer {
       if (!ai.enabled) throw Error('请先启用 AI 识图');
       const repo = this.service.characters;
       const folder = await repo.findFolder(id);
-      const target = (await repo.load(id)).doc.elements.find((e) => e.id === element);
-      if (!folder || target?.type !== 'image' || !isSafeFileName(target.fileName))
+      const bundle = await repo.load(id);
+      const kindId = bundle.meta.kindId ?? 'character';
+      const kind = await this.service.kinds.get(kindId);
+      const target = bundle.doc.elements.find((e) => e.id === element);
+      if (!folder || !kind || target?.type !== 'image' || !isSafeFileName(target.fileName))
         throw Error('目标图片不存在');
       const dir = path.join(repo.directory, folder);
       const bytes = await readFile(path.join(dir, DIR_IMAGES, target.fileName));
       const baseUrl = serviceUrl(ai.baseUrl);
       const imageSha256 = createHash('sha256').update(bytes).digest('hex');
+      const prompt = resolveKindPrompt(kind);
+      const promptVersion = kind.promptVersion;
+      const allowedTypes = new Set<string>([
+        ...LEGACY_TERM_KIND_IDS,
+        ...kind.termKinds.map((option) => option.id),
+      ]);
+      // v3：缓存键加 kindId（06 §7、05 §10），promptVersion 按品类取；旧缓存不含 kindId → 不命中、不删除。
       const cacheKey = createHash('sha256')
-        .update(JSON.stringify([imageSha256, ai.model, ai.promptVersion, baseUrl]))
+        .update(JSON.stringify([kindId, imageSha256, ai.model, promptVersion, baseUrl]))
         .digest('hex');
       const cacheDir = path.join(dir, '识图');
       const cache = path.join(cacheDir, target.fileName + '.json');
@@ -124,11 +137,17 @@ export class Recognizer {
             Number.isSafeInteger(saved.dropped) &&
             Number.isSafeInteger(saved.limited)
           ) {
-            const parsed = parseLabels(JSON.stringify({ labels: saved.labels }), ai.maxLabels);
+            const parsed = parseLabels(
+              JSON.stringify({ labels: saved.labels }),
+              ai.maxLabels,
+              undefined,
+              allowedTypes,
+            );
             signal.throwIfAborted();
             return {
               ...parsed,
               previewUrl,
+              kindId,
               dropped: saved.dropped,
               limited: saved.limited,
               at: saved.createdAt,
@@ -146,14 +165,15 @@ export class Recognizer {
         timedOut = true;
         controller.abort();
       }, ai.timeoutMs);
-      const parsed = await requestLabels(ai, previewUrl, signal);
+      const parsed = await requestLabels(ai, previewUrl, signal, prompt, allowedTypes);
       signal.throwIfAborted();
       const at = new Date().toISOString();
       const record = {
         key: cacheKey,
+        kindId,
         model: ai.model,
         baseUrl,
-        promptVersion: ai.promptVersion,
+        promptVersion,
         imageFileName: target.fileName,
         imageSha256,
         createdAt: at,
@@ -174,7 +194,7 @@ export class Recognizer {
       } finally {
         await rm(temp, { force: true });
       }
-      return { ...parsed, previewUrl, model: ai.model, at, cached: false };
+      return { ...parsed, previewUrl, kindId, model: ai.model, at, cached: false };
     } catch (error) {
       if (signal.aborted) throw Error(timedOut ? '请求超时' : '识别已取消');
       throw error;

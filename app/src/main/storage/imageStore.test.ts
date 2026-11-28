@@ -1,4 +1,4 @@
-import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
+﻿import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -31,7 +31,7 @@ async function characterId(): Promise<string> {
 
 async function characterImagesDir(id: string): Promise<string> {
   const folder = (await characters.findFolder(id)) as string;
-  return path.join(root, '角色', folder, '图片');
+  return path.join(root, '收藏品', folder, '图片');
 }
 
 describe('图片入库（R8）', () => {

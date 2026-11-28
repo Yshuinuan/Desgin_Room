@@ -3,6 +3,7 @@
  */
 
 import { CONTAINER_COLOR_COUNT, REPORT_ROW_THRESHOLD } from './constants';
+import { categoryKindId, defaultKindName } from './kinds';
 import type {
   ArrowElement,
   Bounds,
@@ -118,6 +119,32 @@ export function containersOfCategory(
 
 export function isElementAssociated(container: Container, elementId: string): boolean {
   return container.elementIds.includes(elementId);
+}
+
+/* ------------------------------------------------------------------ */
+/* 容器层级（07 §3 的纯读取助手；交互/报告由 P2d/P5c 做）               */
+/* ------------------------------------------------------------------ */
+
+export function parentIdOf(container: Container): string | null {
+  return container.parentId ?? null;
+}
+
+export function topLevelContainers(
+  containers: readonly Container[],
+  categoryId?: string | null,
+): Container[] {
+  return containers.filter(
+    (container) =>
+      parentIdOf(container) === null &&
+      (categoryId === undefined || container.categoryId === categoryId),
+  );
+}
+
+export function childContainersOf(
+  containers: readonly Container[],
+  parentId: string,
+): Container[] {
+  return containers.filter((container) => parentIdOf(container) === parentId);
 }
 
 /* ------------------------------------------------------------------ */
@@ -371,13 +398,25 @@ export function effectiveCoverElement(
   return images[0] ?? null;
 }
 
-/** 角色摘要统计（R14-10、R3）：服装套数、动作数、类别数、总进度、未归档数、封面。 */
-export function summarizeCharacter(meta: CharacterMeta, doc: CanvasDoc): CharacterSummary {
-  const outfitCount = doc.categories.filter((category) => category.kind === 'outfit').length;
-  const actionCount = doc.categories.filter((category) => category.kind === 'action').length;
+/** 收藏品摘要统计（R14-10、R3、06 §6.1）：服装/动作数、类别数、总进度、未归档数、品类、封面。 */
+export function summarizeCharacter(
+  meta: CharacterMeta,
+  doc: CanvasDoc,
+  kindName?: string,
+): CharacterSummary {
+  const kindId = meta.kindId ?? 'character';
+  // v3：以 kindId 判定类别归属；旧数据没有 kindId 时回退旧 kind，保证升级前后数字一致。
+  const outfitCount = doc.categories.filter(
+    (category) => categoryKindId(category) === 'outfit',
+  ).length;
+  const actionCount = doc.categories.filter(
+    (category) => categoryKindId(category) === 'action',
+  ).length;
   const cover = effectiveCoverElement(meta, doc);
   return {
     id: meta.id,
+    kindId,
+    kindName: kindName ?? defaultKindName(kindId),
     name: meta.name,
     source: meta.source,
     tags: meta.tags,

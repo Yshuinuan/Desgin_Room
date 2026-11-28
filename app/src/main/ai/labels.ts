@@ -1,9 +1,19 @@
-import { TERM_KIND_LABELS } from '../../shared/constants';
+import { LEGACY_TERM_KIND_IDS } from '../../shared/constants';
 import type { Label } from '../../shared/ai';
 
+/** 兼容旧调用方的默认类型白名单（旧六值）。 */
+export const LEGACY_LABEL_TYPES = new Set<string>(LEGACY_TERM_KIND_IDS);
+
+/** 旧版固定提示词；v3 起识别按品类取提示词，这里只作为历史导出保留。 */
 export const PROMPT =
   '分析这张图片，只返回 JSON，禁止 Markdown 或解释。结构 {"labels":[{"name":"通用词","type":"garmentPart","bbox":[0,0,0.1,0.1],"note":"简短说明","confidence":0.5}]}。名字不要带角色名、她的或这个。type 仅 garmentPart/outfitSet/action/material/pattern/other。bbox 相对整图，左上角原点，依次为 x,y,宽,高，均归一化到 0–1。标 5–20 条，细节少时只给 5 条。只标服装、动作、材质、纹样，忽略背景。不确定时降低置信度。左右异位可分别标。';
-export function parseLabels(content: string, limit: number, redact = (value: string) => value) {
+
+export function parseLabels(
+  content: string,
+  limit: number,
+  redact = (value: string) => value,
+  allowedTypes: ReadonlySet<string> = LEGACY_LABEL_TYPES,
+) {
   let raw;
   try {
     raw = JSON.parse(content);
@@ -43,9 +53,7 @@ export function parseLabels(content: string, limit: number, redact = (value: str
       bbox,
       confidence,
       type:
-        typeof item.type === 'string' && Object.hasOwn(TERM_KIND_LABELS, item.type)
-          ? item.type
-          : 'other',
+        typeof item.type === 'string' && allowedTypes.has(item.type) ? item.type : 'other',
       note: typeof item.note === 'string' ? redact(item.note) : '',
     });
   }

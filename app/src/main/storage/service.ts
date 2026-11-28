@@ -2,11 +2,13 @@
 
 import { CharacterRepository } from './characterRepo';
 import { ImageStore } from './imageStore';
+import { KindRepository } from './kindsRepo';
 import { SettingsRepository } from './settingsRepo';
 import { TemplateRepository } from './templateRepo';
 import { TermRepository } from './termRepo';
 
 export class QwsService {
+  readonly kinds: KindRepository;
   readonly characters: CharacterRepository;
   readonly terms: TermRepository;
   readonly templates: TemplateRepository;
@@ -16,9 +18,14 @@ export class QwsService {
   writable = true;
 
   constructor(readonly root: string) {
-    this.characters = new CharacterRepository(root);
-    this.terms = new TermRepository(root, () => this.characters.scanAll());
-    this.templates = new TemplateRepository(root);
+    this.kinds = new KindRepository(root);
+    this.characters = new CharacterRepository(root, this.kinds);
+    this.terms = new TermRepository(
+      root,
+      () => this.characters.scanAll(),
+      () => this.kinds.getAll(),
+    );
+    this.templates = new TemplateRepository(root, this.kinds);
     this.settings = new SettingsRepository(root);
     this.images = new ImageStore(root, this.characters);
   }

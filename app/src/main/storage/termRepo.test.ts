@@ -9,6 +9,7 @@ import { fileExists } from './atomic';
 import { CharacterRepository } from './characterRepo';
 import { ensureDataRoot } from './dataRoot';
 import { ImageStore } from './imageStore';
+import { KindRepository } from './kindsRepo';
 import { TermRepository } from './termRepo';
 
 let root: string;
@@ -20,7 +21,11 @@ beforeEach(async () => {
   root = await createTempRoot('qws-term-');
   await ensureDataRoot(root);
   characters = new CharacterRepository(root);
-  terms = new TermRepository(root, () => characters.scanAll());
+  terms = new TermRepository(
+    root,
+    () => characters.scanAll(),
+    () => new KindRepository(root).getAll(),
+  );
   images = new ImageStore(root, characters);
 });
 
@@ -94,6 +99,36 @@ describe('词条唯一性（01 §15 验收 3）', () => {
 
   it('名称为空被拒绝', async () => {
     await expect(terms.save({ name: '   ' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('按品类 termKinds 接受自定义类型，未知类型拒绝', async () => {
+    const custom = await new KindRepository(root).create({ name: '生物' });
+    const saved = await terms.save({ name: '甲', kind: `${custom.id}.part` });
+    expect(saved.term.kind).toBe(`${custom.id}.part`);
+
+    await expect(terms.save({ name: '乙', kind: 'unknown.type' })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+  });
+
+  it('旧词条里未知的 kind 仍能读入，不丢词条', async () => {
+    await writeFile(
+      path.join(root, '词条', '未知-unknown1.json'),
+      JSON.stringify({
+        id: 'unknown1',
+        name: '未知类型词条',
+        aliases: [],
+        kind: 'legacyUnknownKind',
+        summary: '',
+        points: [],
+        images: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      'utf8',
+    );
+    const listed = await terms.list();
+    expect(listed.find((term) => term.id === 'unknown1')?.kind).toBe('legacyUnknownKind');
   });
 });
 
@@ -170,7 +205,7 @@ describe('引用与删除保护（R10）', () => {
     const hakama = await terms.save({ name: '袴' });
     const characterId = await createCharacterWithCards([hakama.term.id]);
     const folder = (await characters.findFolder(characterId)) as string;
-    await writeFile(path.join(root, '角色', folder, '画布.json'), '{ broken', 'utf8');
+    await writeFile(path.join(root, '收藏品', folder, '画布.json'), '{ broken', 'utf8');
 
     await expect(terms.remove(hakama.term.id)).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',

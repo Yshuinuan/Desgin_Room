@@ -4,6 +4,13 @@
  * - 只做「明显不合法」的拦截，不替 P2 做业务判断（例如清单是否勾完）。
  */
 
+import {
+  KINDS_VERSION,
+  LEGACY_TERM_KIND_IDS,
+  MAX_KIND_NAME_LENGTH,
+  MAX_TERM_KIND_ID_LENGTH,
+} from '../../shared/constants';
+import { normalizeKindName } from '../../shared/kinds';
 import { isSafeFileName } from '../../shared/urls';
 import type {
   AppSettings,
@@ -11,16 +18,21 @@ import type {
   CanvasDoc,
   CanvasElement,
   Category,
+  CategoryPreset,
   ChecklistItem,
   ChecklistTemplate,
   Container,
   ContainerShape,
   CharacterMeta,
   ImageElement,
+  KindConfig,
+  KindStructure,
+  KindsConfig,
+  MigrationRecord,
   Point,
   Term,
   TermCardElement,
-  TermKind,
+  TermKindOption,
   TermReferenceImage,
   TextColor,
   TextElement,
@@ -28,14 +40,15 @@ import type {
 } from '../../shared/types';
 import { QwsError } from './errors';
 
-const TERM_KINDS: TermKind[] = [
-  'garmentPart',
-  'outfitSet',
-  'action',
-  'material',
-  'pattern',
-  'other',
-];
+const BUILTIN_KIND_IDS = ['character', 'scene', 'object', 'vehicle', 'architecture'] as const;
+const LEGACY_TERM_SET = new Set<string>(LEGACY_TERM_KIND_IDS);
+const BUILTIN_PRESET_IDS: Record<string, string[]> = {
+  character: ['outfit', 'action'],
+  scene: ['sceneMain'],
+  object: ['objectMain'],
+  vehicle: ['vehicleMain'],
+  architecture: ['architectureMain'],
+};
 const TEXT_SIZES: TextSize[] = ['body', 'emphasis', 'annotation'];
 const TEXT_COLORS: TextColor[] = ['default', 'accent', 'muted'];
 const ELEMENT_TYPES = ['image', 'text', 'arrow', 'termCard'] as const;
@@ -129,22 +142,24 @@ function assertUniqueIds(items: { id: string }[], fieldPath: string): void {
 /* ------------------------------------------------------------------ */
 
 export function validateCharacterMeta(raw: unknown, expectedId?: string): CharacterMeta {
-  const record = recordOf(raw, '角色.json');
-  const id = stringOf(record.id, '角色.json.id', { maxLength: 128 });
-  if (expectedId && id !== expectedId) fail('角色.json.id', `与请求的角色 id 不一致（${expectedId}）`);
+  const record = recordOf(raw, '收藏品.json');
+  const id = stringOf(record.id, '收藏品.json.id', { maxLength: 128 });
+  if (expectedId && id !== expectedId) fail('收藏品.json.id', `与请求的收藏品 id 不一致（${expectedId}）`);
   const meta: CharacterMeta = {
     id,
-    name: stringOf(record.name, '角色.json.name', { maxLength: 200 }).trim(),
-    aliases: stringArrayOf(record.aliases, '角色.json.aliases'),
-    source: stringOf(record.source ?? '', '角色.json.source', { allowEmpty: true }),
-    tags: stringArrayOf(record.tags, '角色.json.tags'),
-    summary: stringOf(record.summary ?? '', '角色.json.summary', { allowEmpty: true }),
-    coverElementId: nullableStringOf(record.coverElementId, '角色.json.coverElementId'),
-    note: stringOf(record.note ?? '', '角色.json.note', { allowEmpty: true }),
-    createdAt: isoDateOf(record.createdAt, '角色.json.createdAt'),
-    updatedAt: isoDateOf(record.updatedAt, '角色.json.updatedAt'),
+    // v3：旧数据缺 kindId 一律视为角色（06 §8.3）；新数据必写。
+    kindId: stringOf(record.kindId ?? 'character', '收藏品.json.kindId', { maxLength: 128 }),
+    name: stringOf(record.name, '收藏品.json.name', { maxLength: 200 }).trim(),
+    aliases: stringArrayOf(record.aliases, '收藏品.json.aliases'),
+    source: stringOf(record.source ?? '', '收藏品.json.source', { allowEmpty: true }),
+    tags: stringArrayOf(record.tags, '收藏品.json.tags'),
+    summary: stringOf(record.summary ?? '', '收藏品.json.summary', { allowEmpty: true }),
+    coverElementId: nullableStringOf(record.coverElementId, '收藏品.json.coverElementId'),
+    note: stringOf(record.note ?? '', '收藏品.json.note', { allowEmpty: true }),
+    createdAt: isoDateOf(record.createdAt, '收藏品.json.createdAt'),
+    updatedAt: isoDateOf(record.updatedAt, '收藏品.json.updatedAt'),
   };
-  if (meta.name.length === 0) fail('角色.json.name', '不能为空');
+  if (meta.name.length === 0) fail('收藏品.json.name', '不能为空');
   return meta;
 }
 
@@ -163,17 +178,32 @@ function parseChecklistItem(raw: unknown, fieldPath: string): ChecklistItem {
   };
 }
 
-function parseCategory(raw: unknown, fieldPath: string): Category {
+function parseCategory(raw: unknown, fieldPath: string, kind?: KindConfig): Category {
   const record = recordOf(raw, fieldPath);
-  const kind = record.kind;
-  if (kind !== 'outfit' && kind !== 'action') fail(`${fieldPath}.kind`, '只能是 outfit 或 action');
+  const kindValue = record.kind;
+  if (kindValue !== 'outfit' && kindValue !== 'action') {
+    fail(`${fieldPath}.kind`, '只能是 outfit 或 action（v3 起仅作兼容占位，权威字段是 kindId）');
+  }
+  const kindId =
+    record.kindId === undefined
+      ? kindValue
+      : stringOf(record.kindId, `${fieldPath}.kindId`, { maxLength: 128 });
+  if (kind && !kind.categoryPresets.some((presetItem) => presetItem.id === kindId)) {
+    fail(
+      `${fieldPath}.kindId`,
+      `不属于品类「${kind.name}」的预设类别：${kindId}（可用：${kind.categoryPresets
+        .map((presetItem) => presetItem.id)
+        .join(' / ')}）`,
+    );
+  }
   const checklist = arrayOf(record.checklist, `${fieldPath}.checklist`).map((item, index) =>
     parseChecklistItem(item, `${fieldPath}.checklist[${index}]`),
   );
   assertUniqueIds(checklist, `${fieldPath}.checklist`);
   const category: Category = {
     id: stringOf(record.id, `${fieldPath}.id`, { maxLength: 128 }),
-    kind,
+    kind: kindValue,
+    kindId,
     name: stringOf(record.name, `${fieldPath}.name`, { maxLength: 200 }).trim(),
     typeLabel: nullableStringOf(record.typeLabel, `${fieldPath}.typeLabel`),
     aliases: stringArrayOf(record.aliases, `${fieldPath}.aliases`),
@@ -218,6 +248,7 @@ function parseContainer(raw: unknown, fieldPath: string): Container {
     id: stringOf(record.id, `${fieldPath}.id`, { maxLength: 128 }),
     title: stringOf(record.title, `${fieldPath}.title`, { maxLength: 200 }).trim(),
     categoryId: nullableStringOf(record.categoryId, `${fieldPath}.categoryId`),
+    parentId: nullableStringOf(record.parentId, `${fieldPath}.parentId`),
     note: stringOf(record.note ?? '', `${fieldPath}.note`, { allowEmpty: true }),
     colorIndex: numberOf(record.colorIndex, `${fieldPath}.colorIndex`, { min: 0, integer: true }),
     order: numberOf(record.order, `${fieldPath}.order`, { min: 0 }),
@@ -345,16 +376,25 @@ function parseElement(raw: unknown, fieldPath: string): CanvasElement {
   }
 }
 
+export interface CanvasValidationOptions {
+  /** 收藏品所属品类配置；传了就校验 Category.kindId 属于该品类的预设。 */
+  kind?: KindConfig;
+}
+
 /** 校验并归一化 `画布.json`；不合法直接抛 VALIDATION_ERROR。 */
-export function validateCanvasDoc(raw: unknown, expectedCharacterId: string): CanvasDoc {
+export function validateCanvasDoc(
+  raw: unknown,
+  expectedCharacterId: string,
+  options: CanvasValidationOptions = {},
+): CanvasDoc {
   const record = recordOf(raw, '画布.json');
   const characterId = stringOf(record.characterId, '画布.json.characterId', { maxLength: 128 });
   if (characterId !== expectedCharacterId) {
-    fail('画布.json.characterId', `与角色 id 不一致（${expectedCharacterId}）`);
+    fail('画布.json.characterId', `与收藏品 id 不一致（${expectedCharacterId}）`);
   }
 
   const categories = arrayOf(record.categories, '画布.json.categories').map((item, index) =>
-    parseCategory(item, `categories[${index}]`),
+    parseCategory(item, `categories[${index}]`, options.kind),
   );
   const containers = arrayOf(record.containers, '画布.json.containers').map((item, index) =>
     parseContainer(item, `containers[${index}]`),
@@ -370,7 +410,7 @@ export function validateCanvasDoc(raw: unknown, expectedCharacterId: string): Ca
   const categoryIds = new Set(categories.map((category) => category.id));
   const elementIds = new Set(elements.map((element) => element.id));
 
-  // 类别重名：同一角色下不允许（01 §4.5）
+  // 类别重名：同一收藏品下不允许（01 §4.5）
   const categoryNames = new Set<string>();
   for (const category of categories) {
     const key = category.name.normalize('NFKC').trim().toLowerCase();
@@ -378,7 +418,7 @@ export function validateCanvasDoc(raw: unknown, expectedCharacterId: string): Ca
     categoryNames.add(key);
   }
 
-  // 容器：类别引用、元素引用、同一类别内标题唯一
+  // 容器：类别引用、元素引用、同一类别内所有容器（含子容器）标题唯一（07 §5.4）
   const containerNamesByCategory = new Map<string, Set<string>>();
   for (const [index, container] of containers.entries()) {
     if (container.categoryId !== null && !categoryIds.has(container.categoryId)) {
@@ -397,6 +437,26 @@ export function validateCanvasDoc(raw: unknown, expectedCharacterId: string): Ca
     if (names.has(titleKey)) fail(`containers[${index}].title`, `同一类别下容器重名：${container.title}`);
     names.add(titleKey);
     containerNamesByCategory.set(scopeKey, names);
+  }
+
+  // 容器最多两层（07 §3）：parentId 必须指向同类别的顶层容器，不能自指/跨类别。
+  const containerById = new Map(containers.map((container) => [container.id, container]));
+  for (const [index, container] of containers.entries()) {
+    const parentId = container.parentId ?? null;
+    if (parentId === null) continue;
+    const parent = containerById.get(parentId);
+    if (!parent) {
+      fail(`containers[${index}].parentId`, `父容器不存在：${parentId}`);
+    }
+    if (parent.id === container.id) {
+      fail(`containers[${index}].parentId`, '容器不能以自己为父容器');
+    }
+    if ((parent.parentId ?? null) !== null) {
+      fail(`containers[${index}].parentId`, '最多两层：父容器本身不能再有父容器');
+    }
+    if (parent.categoryId !== container.categoryId) {
+      fail(`containers[${index}].parentId`, '子容器必须与父容器同类别');
+    }
   }
 
   // 箭头绑定不能悬空
@@ -436,8 +496,8 @@ export function validateTerm(raw: unknown, expectedId?: string): Term {
   const record = recordOf(raw, '词条');
   const id = stringOf(record.id, '词条.id', { maxLength: 128 });
   if (expectedId && id !== expectedId) fail('词条.id', `与请求的词条 id 不一致（${expectedId}）`);
-  const kind = record.kind;
-  if (!TERM_KINDS.includes(kind as TermKind)) fail('词条.kind', '词条类型不合法');
+  // v3：kind 放宽为字符串（旧六值 + 各品类 termKinds）。存储层不丢未知值，显示回退由 UI 做。
+  const kind = stringOf(record.kind, '词条.kind', { maxLength: MAX_TERM_KIND_ID_LENGTH });
   const images = arrayOf(record.images ?? [], '词条.images').map((item, index) =>
     parseReferenceImage(item, `词条.images[${index}]`),
   );
@@ -445,7 +505,7 @@ export function validateTerm(raw: unknown, expectedId?: string): Term {
     id,
     name: stringOf(record.name, '词条.name', { maxLength: 200 }).trim(),
     aliases: stringArrayOf(record.aliases, '词条.aliases'),
-    kind: kind as TermKind,
+    kind,
     summary: stringOf(record.summary ?? '', '词条.summary', { allowEmpty: true }),
     points: stringArrayOf(record.points, '词条.points'),
     images,
@@ -481,9 +541,147 @@ export function validateSettings(raw: unknown): Omit<AppSettings, 'ai'> {
     min: 1,
     integer: true,
   });
-  return {
+  const base: Omit<AppSettings, 'ai'> = {
     dataVersion,
     schemaVersion,
     createdAt: isoDateOf(record.createdAt, '设置.json.createdAt'),
   };
+  if (record.kindsVersion !== undefined) {
+    base.kindsVersion = numberOf(record.kindsVersion, '设置.json.kindsVersion', {
+      min: 1,
+      integer: true,
+    });
+  }
+  if (record.migration !== undefined) base.migration = parseMigrationRecord(record.migration);
+  return base;
+}
+
+function parseMigrationRecord(raw: unknown): MigrationRecord {
+  const record = recordOf(raw, '设置.json.migration');
+  return {
+    at: isoDateOf(record.at, '设置.json.migration.at'),
+    fromSchema: numberOf(record.fromSchema, '设置.json.migration.fromSchema', { min: 1, integer: true }),
+    backupDir: stringOf(record.backupDir, '设置.json.migration.backupDir', { maxLength: 200 }),
+    copiedCount: numberOf(record.copiedCount, '设置.json.migration.copiedCount', {
+      min: 0,
+      integer: true,
+    }),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 品类配置（06 §5.5）                                                 */
+/* ------------------------------------------------------------------ */
+
+function parseKindStructure(value: unknown, fieldPath: string): KindStructure {
+  if (value !== 'strict' && value !== 'loose') fail(fieldPath, '只能是 strict 或 loose');
+  return value;
+}
+
+function parseCategoryPreset(raw: unknown, fieldPath: string): CategoryPreset {
+  const record = recordOf(raw, fieldPath);
+  const checklist = arrayOf(record.checklist, `${fieldPath}.checklist`).map((item, index) =>
+    stringOf(item, `${fieldPath}.checklist[${index}]`, { maxLength: 100 }).trim(),
+  );
+  if (checklist.some((name) => name.length === 0)) {
+    fail(`${fieldPath}.checklist`, '清单条目名不能为空');
+  }
+  return {
+    id: stringOf(record.id, `${fieldPath}.id`, { maxLength: 128 }),
+    name: stringOf(record.name, `${fieldPath}.name`, { maxLength: 100 }).trim(),
+    checklist,
+  };
+}
+
+function parseTermKindOption(raw: unknown, fieldPath: string): TermKindOption {
+  const record = recordOf(raw, fieldPath);
+  return {
+    id: stringOf(record.id, `${fieldPath}.id`, { maxLength: MAX_TERM_KIND_ID_LENGTH }),
+    label: stringOf(record.label, `${fieldPath}.label`, { maxLength: 60 }).trim(),
+  };
+}
+
+function parseKindConfig(raw: unknown, fieldPath: string): KindConfig {
+  const record = recordOf(raw, fieldPath);
+  const id = stringOf(record.id, `${fieldPath}.id`, { maxLength: 128 });
+  const categoryPresets = arrayOf(record.categoryPresets, `${fieldPath}.categoryPresets`).map(
+    (item, index) => parseCategoryPreset(item, `${fieldPath}.categoryPresets[${index}]`),
+  );
+  if (categoryPresets.length === 0) fail(`${fieldPath}.categoryPresets`, '至少需要 1 个预设类别');
+  assertUniqueIds(categoryPresets, `${fieldPath}.categoryPresets`);
+  const presetNames = new Set<string>();
+  for (const presetItem of categoryPresets) {
+    const name = normalizeKindName(presetItem.name);
+    if (presetNames.has(name)) fail(`${fieldPath}.categoryPresets`, `预设类别重名：${presetItem.name}`);
+    presetNames.add(name);
+  }
+  const termKinds = arrayOf(record.termKinds, `${fieldPath}.termKinds`).map((item, index) =>
+    parseTermKindOption(item, `${fieldPath}.termKinds[${index}]`),
+  );
+  if (termKinds.length === 0) fail(`${fieldPath}.termKinds`, '至少需要 1 个词条类型');
+  assertUniqueIds(termKinds, `${fieldPath}.termKinds`);
+  const builtIn = booleanOf(record.builtIn ?? false, `${fieldPath}.builtIn`);
+  if (builtIn && !BUILTIN_KIND_IDS.includes(id as (typeof BUILTIN_KIND_IDS)[number])) {
+    fail(`${fieldPath}.builtIn`, `未知内置品类：${id}`);
+  }
+  return {
+    id,
+    name: stringOf(record.name, `${fieldPath}.name`, { maxLength: MAX_KIND_NAME_LENGTH }).trim(),
+    structure: parseKindStructure(record.structure, `${fieldPath}.structure`),
+    builtIn,
+    categoryPresets,
+    termKinds,
+    aiPrompt: stringOf(record.aiPrompt ?? '', `${fieldPath}.aiPrompt`, { allowEmpty: true }),
+    promptVersion: numberOf(record.promptVersion, `${fieldPath}.promptVersion`, {
+      min: 1,
+      integer: true,
+    }),
+  };
+}
+
+/** 校验 `品类.json`；内置五类必须齐全且 builtIn=true。 */
+export function validateKindsConfig(raw: unknown): KindsConfig {
+  const record = recordOf(raw, '品类.json');
+  const version = numberOf(record.version, '品类.json.version', { min: 1, integer: true });
+  if (version !== KINDS_VERSION) {
+    fail('品类.json.version', `版本 ${version} 不受支持（当前 ${KINDS_VERSION}）`);
+  }
+  const kinds = arrayOf(record.kinds, '品类.json.kinds').map((item, index) =>
+    parseKindConfig(item, `kinds[${index}]`),
+  );
+  if (kinds.length === 0) fail('品类.json.kinds', '至少需要 1 个品类');
+  assertUniqueIds(kinds, '品类.json.kinds');
+  const names = new Set<string>();
+  for (const kind of kinds) {
+    const name = normalizeKindName(kind.name);
+    if (names.has(name)) fail('品类.json.kinds', `品类同名：${kind.name}`);
+    names.add(name);
+  }
+  for (const builtinId of BUILTIN_KIND_IDS) {
+    const found = kinds.find((kind) => kind.id === builtinId);
+    if (!found) fail('品类.json.kinds', `缺少内置品类：${builtinId}`);
+    if (!found.builtIn) fail('品类.json.kinds', `内置品类必须 builtIn=true：${builtinId}`);
+    const expectedStructure = builtinId === 'character' ? 'strict' : 'loose';
+    if (found.structure !== expectedStructure) {
+      fail('品类.json.kinds', `内置品类 ${builtinId} 的 structure 必须是 ${expectedStructure}`);
+    }
+    for (const presetId of BUILTIN_PRESET_IDS[builtinId]) {
+      if (!found.categoryPresets.some((preset) => preset.id === presetId)) {
+        fail('品类.json.kinds', `内置品类 ${builtinId} 缺少预设类别：${presetId}`);
+      }
+    }
+  }
+  const termKindIds = new Set<string>();
+  for (const kind of kinds) {
+    for (const option of kind.termKinds) {
+      if (kind.id !== 'character' && LEGACY_TERM_SET.has(option.id)) {
+        fail('品类.json.kinds', `旧词条类型 id 只能用于角色品类：${option.id}`);
+      }
+      if (termKindIds.has(option.id)) {
+        fail('品类.json.kinds', `词条类型 id 重复：${option.id}（必须全局唯一）`);
+      }
+      termKindIds.add(option.id);
+    }
+  }
+  return { version, kinds };
 }

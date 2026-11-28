@@ -15,11 +15,13 @@ import type {
   AppInfo,
   CharacterBundle,
   CreateCharacterInput,
+  CreateKindInput,
   ImagePickResult,
   ImportImagePayload,
   ImportTarget,
   SaveCharacterPayload,
   TermInput,
+  UpdateKindInput,
   WriteReportInput,
 } from '../../shared/ipc';
 import { Recognizer } from '../ai/recognition';
@@ -87,10 +89,23 @@ export function registerIpc(context: IpcContext): void {
   register<[], AppInfo>(IPC_CHANNELS.appGetInfo, async () => {
     let dataVersion = DATA_VERSION;
     let schemaVersion = SCHEMA_VERSION;
+    let kindsVersion = 1;
+    let backupDir: string | null = null;
+    let migration: AppInfo['migration'] = null;
     try {
       const settings = await service.settings.get();
       dataVersion = settings.dataVersion;
       schemaVersion = settings.schemaVersion;
+      kindsVersion = settings.kindsVersion ?? 1;
+      migration = settings.migration ?? null;
+      if (settings.migration?.backupDir) {
+        try {
+          await stat(path.join(service.root, settings.migration.backupDir));
+          backupDir = settings.migration.backupDir;
+        } catch {
+          backupDir = null;
+        }
+      }
     } catch {
       /* 设置损坏时给默认版本号，启动流程已提示 */
     }
@@ -99,6 +114,9 @@ export function registerIpc(context: IpcContext): void {
       writable: service.writable,
       dataVersion,
       schemaVersion,
+      kindsVersion,
+      backupDir,
+      migration,
       appVersion: app.getVersion(),
       electronVersion: process.versions.electron ?? '',
       platform: process.platform,
@@ -115,9 +133,9 @@ export function registerIpc(context: IpcContext): void {
 
   /* --------------------------------- 角色 --------------------------------- */
 
-  register<[], Awaited<ReturnType<QwsService['characters']['list']>>>(
+  register<[string?], Awaited<ReturnType<QwsService['characters']['list']>>>(
     IPC_CHANNELS.charactersList,
-    () => service.characters.list(),
+    (kindId) => service.characters.list(kindId),
   );
 
   register<[], Awaited<ReturnType<QwsService['characters']['listFailures']>>>(
@@ -237,6 +255,39 @@ export function registerIpc(context: IpcContext): void {
     IPC_CHANNELS.termsImportImage,
     (payload) => service.images.importBytes({ kind: 'term' }, payload),
   );
+
+  /* --------------------------------- 品类 --------------------------------- */
+
+  register<[], Awaited<ReturnType<QwsService['kinds']['getAll']>>>(
+    IPC_CHANNELS.kindsList,
+    () => service.kinds.getAll(),
+  );
+
+  registerWrite<[CreateKindInput], Awaited<ReturnType<QwsService['kinds']['create']>>>(
+    context,
+    IPC_CHANNELS.kindsCreate,
+    (input) => service.kinds.create(input),
+  );
+
+  registerWrite<[UpdateKindInput], Awaited<ReturnType<QwsService['kinds']['update']>>>(
+    context,
+    IPC_CHANNELS.kindsUpdate,
+    (input) => service.kinds.update(input),
+  );
+
+  registerWrite<[string], null>(context, IPC_CHANNELS.kindsRemove, async (kindId) => {
+    const inUseCount = await service.characters.countByKind(kindId);
+    const failures = await service.characters.listFailures();
+    if (failures.length > 0) {
+      throw new QwsError(
+        'IN_USE',
+        `有 ${failures.length} 个收藏品目录无法读取，无法确认品类引用，已拒绝删除`,
+        { kindId, failures },
+      );
+    }
+    await service.kinds.remove(kindId, inUseCount);
+    return null;
+  });
 
   /* ------------------------------- 模板 / 设置 ------------------------------ */
 

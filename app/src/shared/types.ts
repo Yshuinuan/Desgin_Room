@@ -30,12 +30,17 @@ export interface Bounds {
 }
 
 /* ------------------------------------------------------------------ */
-/* 角色                                                                */
+/* 收藏品（旧称「角色」）                                              */
 /* ------------------------------------------------------------------ */
 
-/** 角色元信息，持久化在 `角色/<目录>/角色.json`（01 §8.1）。 */
+/**
+ * 收藏品元信息，持久化在 `收藏品/<目录>/收藏品.json`（01 §8.1；06 §3.4）。
+ * 类型名保留 `CharacterMeta`，避免渲染层大面积改名。
+ */
 export interface CharacterMeta {
   id: Id;
+  /** 品类 id；schema v3 起必写，旧数据缺省按 `character` 处理。 */
+  kindId?: string;
   /** 名字，必填，保存时去首尾空格。 */
   name: string;
   aliases: string[];
@@ -52,10 +57,50 @@ export interface CharacterMeta {
 }
 
 /* ------------------------------------------------------------------ */
+/* 品类配置（06 §3.2、§5.5）                                           */
+/* ------------------------------------------------------------------ */
+
+export type KindStructure = 'strict' | 'loose';
+
+/** 品类里的预设类别；`id` 同时是 `Category.kindId` 的取值（06 §5.5）。 */
+export interface CategoryPreset {
+  id: string;
+  name: string;
+  /** 清单模板条目名；新建类别时复制成 ChecklistItem。 */
+  checklist: string[];
+}
+
+/** 品类里的词条类型；`id` 全局唯一，建议按品类命名空间（如 `scene.lighting`）。 */
+export interface TermKindOption {
+  id: string;
+  label: string;
+}
+
+/** 品类配置。`品类.json` 的 kinds 元素（06 §5.5）。 */
+export interface KindConfig {
+  id: string;
+  name: string;
+  structure: KindStructure;
+  builtIn: boolean;
+  categoryPresets: CategoryPreset[];
+  termKinds: TermKindOption[];
+  /** 识别提示词；空串表示使用通用兜底。 */
+  aiPrompt: string;
+  /** 提示词版本；改提示词自动 +1，缓存按品类失效（05 §9/§10、06 §7）。 */
+  promptVersion: number;
+}
+
+/** `品类.json` 根结构。 */
+export interface KindsConfig {
+  version: number;
+  kinds: KindConfig[];
+}
+
+/* ------------------------------------------------------------------ */
 /* 类别与清单                                                          */
 /* ------------------------------------------------------------------ */
 
-/** 类别只有两种：服装套 / 动作条目（01 §4.1、§6.2）。 */
+/** 旧类别类型；v3 起只作兼容占位，权威字段是 `Category.kindId`。 */
 export type CategoryKind = 'outfit' | 'action';
 
 /** 清单条目（01 §7.2）。 */
@@ -71,7 +116,13 @@ export interface ChecklistItem {
 /** 类别 = 报告的一章（01 §6.2、§8.2、§8.3）。 */
 export interface Category {
   id: Id;
+  /**
+   * @deprecated v3 起权威字段是 `kindId`。保留仅为渲染层过渡；P2c 必须切到 `kindId`。
+   * 非角色品类的类别暂填 `'outfit'` 作占位（不能用它判断品类）。
+   */
   kind: CategoryKind;
+  /** 指向所属品类的 `categoryPresets[].id`；旧数据缺省等于 `kind`。 */
+  kindId?: string;
   name: string;
   /** 类型标签；服装套与动作条目共用此字段，可空。 */
   typeLabel: string | null;
@@ -112,11 +163,16 @@ export interface Container {
   title: string;
   /** 所属类别；可空（半成品容器不进报告章节）。 */
   categoryId: Id | null;
+  /**
+   * 父容器 id（07 §3）：缺省/null = 顶层容器；指向的必须是同类别顶层容器，最多两层。
+   * 交互（树/画布/报告编号）由 P2d/P5c 做；P0c 只保证存储与校验。
+   */
+  parentId?: Id | null;
   /** 备注，进报告时排在该节最前。 */
   note: string;
   /** 颜色编号 0–7。 */
   colorIndex: number;
-  /** 节序，从 1 开始。 */
+  /** 同一父级内的节序，从 1 开始。 */
   order: number;
   shape: ContainerShape;
   /** 关联的元素 id；同一元素只出现一次。 */
@@ -202,7 +258,19 @@ export interface CanvasDoc {
 /* 词条                                                                */
 /* ------------------------------------------------------------------ */
 
-export type TermKind = 'garmentPart' | 'outfitSet' | 'action' | 'material' | 'pattern' | 'other';
+/**
+ * 词条类型 id。v3 起放宽为字符串：旧六值是 `'garmentPart' | 'outfitSet' | 'action' |
+ * 'material' | 'pattern' | 'other'`，新品类用 `termKinds[].id`（如 `scene.lighting`）。
+ */
+export type TermKind = string;
+/** 旧六值（显示名仍保留在 TERM_KIND_LABELS）。 */
+export type LegacyTermKind =
+  | 'garmentPart'
+  | 'outfitSet'
+  | 'action'
+  | 'material'
+  | 'pattern'
+  | 'other';
 
 /** 词条参考图：入库文件名 + 原文件名（R4）。 */
 export interface TermReferenceImage {
@@ -262,17 +330,34 @@ export interface ChecklistTemplate {
   items: TemplateItem[];
 }
 
+/** v1 → v3 迁移记录，写进 `设置.json`，供 P6c 展示备份路径。 */
+export interface MigrationRecord {
+  at: IsoDateTime;
+  fromSchema: number;
+  /** `角色-v1备份` 的实际目录名（可能带 -2 后缀）。 */
+  backupDir: string;
+  copiedCount: number;
+}
+
 /** 面向渲染层的设置；凭据仅在主进程的磁盘设置中保存。 */
 export interface AppSettings {
   ai: import('./ai').AiSettings & { hasKey: boolean };
   dataVersion: number;
   schemaVersion: number;
+  /** 品类配置版本；v3 为 1。 */
+  kindsVersion?: number;
+  /** 旧数据迁移记录（只写一次，迁移成功时）。 */
+  migration?: MigrationRecord;
   createdAt: IsoDateTime;
 }
 
-/** 角色墙卡片需要的摘要（R3、01 §11.1）。 */
+/** 收藏品卡片需要的摘要（R3、01 §11.1；06 §6.1）。 */
 export interface CharacterSummary {
   id: Id;
+  /** 品类 id；schema v3 起有值。 */
+  kindId?: string;
+  /** 品类显示名，来自 `品类.json`（数据里只存 kindId）。 */
+  kindName?: string;
   name: string;
   source: string;
   tags: string[];

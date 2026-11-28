@@ -1,21 +1,32 @@
 /** 全局常量与中文文案映射。渲染层与主进程共用，禁止出现魔法字符串。 */
 
-import type { CategoryKind, ElementType, TermKind, TextColor, TextSize } from './types';
+import type { CategoryKind, ElementType, TextColor, TextSize } from './types';
 
 export const APP_NAME = '奇物收藏室';
 
 /** 数据版本号：写进 `设置.json`，以后升级老数据靠它（01 §12.3）。 */
-export const DATA_VERSION = 1;
-export const SCHEMA_VERSION = 2;
+export const DATA_VERSION = 3;
+export const SCHEMA_VERSION = 3;
+/** `品类.json` 的结构版本（06 §5.5）。 */
+export const KINDS_VERSION = 1;
 
-/* 数据根下的固定名字（R2、01 §12.2） */
-export const DIR_CHARACTERS = '角色';
+/* 数据根下的固定名字（R2、01 §12.2；06 §8.1） */
+export const DIR_COLLECTIONS = '收藏品';
+/** 兼容旧 import；v3 起指向 `收藏品/`。 */
+export const DIR_CHARACTERS = DIR_COLLECTIONS;
+export const DIR_LEGACY_CHARACTERS = '角色';
+export const DIR_LEGACY_BACKUP = '角色-v1备份';
 export const DIR_TERMS = '词条';
 export const DIR_IMAGES = '图片';
+/** 旧模板目录：只读合并用，v3 起不再作为数据源。 */
 export const DIR_TEMPLATES = '模板';
 export const DIR_EXPORTS = '导出';
 export const FILE_SETTINGS = '设置.json';
-export const FILE_CHARACTER = '角色.json';
+export const FILE_KINDS = '品类.json';
+export const FILE_COLLECTION = '收藏品.json';
+/** 兼容旧 import；v3 起指向 `收藏品.json`。 */
+export const FILE_CHARACTER = FILE_COLLECTION;
+export const FILE_LEGACY_CHARACTER = '角色.json';
 export const FILE_CANVAS = '画布.json';
 export const TEMPLATE_FILES: Record<CategoryKind, string> = {
   outfit: '服装.json',
@@ -35,6 +46,8 @@ export const ZOOM_MAX = 4;
 export const ZOOM_STEP = 1.2;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_FILE_NAME_LENGTH = 40;
+export const MAX_KIND_NAME_LENGTH = 40;
+export const MAX_TERM_KIND_ID_LENGTH = 64;
 export const REPORT_ROW_THRESHOLD = 32;
 export const CONTAINER_COLOR_COUNT = 8;
 export const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const;
@@ -60,7 +73,8 @@ export const ELEMENT_TYPE_LABELS: Record<ElementType, string> = {
   termCard: '词条卡',
 };
 
-export const TERM_KIND_LABELS: Record<TermKind, string> = {
+/** 词条类型显示名。v3 起 kind 是任意字符串；未知 id 由调用方回退「其他」。 */
+export const TERM_KIND_LABELS: Record<string, string> = {
   garmentPart: '服装部件',
   outfitSet: '成套穿搭',
   action: '动作',
@@ -69,14 +83,17 @@ export const TERM_KIND_LABELS: Record<TermKind, string> = {
   other: '其他',
 };
 
-export const TERM_KIND_ORDER: TermKind[] = [
+/** 旧六值（迁移 / 兼容校验用）。 */
+export const LEGACY_TERM_KIND_IDS = [
   'garmentPart',
   'outfitSet',
   'action',
   'material',
   'pattern',
   'other',
-];
+] as const;
+
+export const TERM_KIND_ORDER: string[] = [...LEGACY_TERM_KIND_IDS];
 
 export const TEXT_SIZE_LABELS: Record<TextSize, string> = {
   body: '正文',
@@ -170,6 +187,10 @@ export const IPC_CHANNELS = {
   termsRemove: 'qws:terms:remove',
   termsReferences: 'qws:terms:references',
   termsImportImage: 'qws:terms:import-image',
+  kindsList: 'qws:kinds:list',
+  kindsCreate: 'qws:kinds:create',
+  kindsUpdate: 'qws:kinds:update',
+  kindsRemove: 'qws:kinds:remove',
   templatesGetAll: 'qws:templates:get-all',
   templatesSave: 'qws:templates:save',
   settingsSave: 'qws:settings:save',

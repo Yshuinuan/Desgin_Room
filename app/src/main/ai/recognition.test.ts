@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AI_DEFAULTS } from '../../shared/ai';
 import { createTempRoot, removeTempRoot } from '../../test-utils/tempRoot';
+import { ensureDataRoot } from '../storage/dataRoot';
 import { QwsService } from '../storage/service';
 import { Recognizer } from './recognition';
 import { parseLabels } from './labels';
@@ -21,13 +22,18 @@ describe('AI 识图仓库', () => {
   const recognize = (refresh = false) => recognizer.run(id, 'ref', refresh);
   beforeEach(async () => {
     root = await createTempRoot();
-    service = new QwsService(root);
     await writeFile(
-      service.settings.path,
+      path.join(root, '设置.json'),
       JSON.stringify({ dataVersion: 1, schemaVersion: 1, createdAt: new Date().toISOString() }),
     );
-    const migrated = await service.settings.ensure();
-    expect(migrated).toMatchObject({ schemaVersion: 2, ai: { enabled: false, hasKey: false } });
+    const ensured = await ensureDataRoot(root);
+    expect(ensured.settings).toMatchObject({
+      dataVersion: 3,
+      schemaVersion: 3,
+      kindsVersion: 1,
+      ai: { enabled: false, hasKey: false },
+    });
+    service = new QwsService(root);
     const bundle = await service.characters.create({ name: '测试角色' });
     id = bundle.meta.id;
     const dir = path.join(service.characters.directory, (await service.characters.findFolder(id))!);
@@ -64,8 +70,10 @@ describe('AI 识图仓库', () => {
     vi.unstubAllGlobals();
     await removeTempRoot(root);
   });
-  it('报文、缓存与设置隐私', async () => {
-    await recognize();
+  it('按品类取提示词、缓存键含 kindId、设置隐私', async () => {
+    const result = await recognize();
+    expect(result.kindId).toBe('character');
+    expect(result.cached).toBe(false);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.deepseek.com/chat/completions');
     const body = JSON.parse(String(init?.body));
@@ -76,13 +84,22 @@ describe('AI 识图仓库', () => {
       response_format: { type: 'json_object' },
     });
     expect(body.messages).toHaveLength(1);
-    expect(body.messages[0]).toMatchObject({
-      role: 'user',
-      content: [
-        { type: 'text' },
-        { type: 'image_url', image_url: { detail: 'original', url: jpeg } },
-      ],
+    expect(body.messages[0].content[0].type).toBe('text');
+    expect(body.messages[0].content[0].text).toContain('garmentPart');
+    expect(body.messages[0].content[0].text).toContain('只输出 JSON');
+    expect(body.messages[0].content[1]).toMatchObject({
+      type: 'image_url',
+      image_url: { detail: 'original', url: jpeg },
     });
+
+    const saved = JSON.parse(await readFile(cache, 'utf8'));
+    expect(saved).toMatchObject({
+      kindId: 'character',
+      promptVersion: 1,
+      model: 'deepseek-flash',
+      imageFileName: '图.png',
+    });
+    expect(saved.key).toMatch(/^[0-9a-f]{64}$/);
     expect(await readFile(cache, 'utf8')).not.toContain(jpeg);
     await service.settings.save({ ...AI_DEFAULTS, enabled: true, apiKey: '' });
     expect((await service.settings.disk()).ai.apiKey).toBe(secret);
@@ -91,13 +108,13 @@ describe('AI 识图仓库', () => {
     expect((await recognize()).cached).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-  it('图片、模型、版本、地址独立触发缓存失效，扩展参数可关闭', async () => {
+
+  it('图片、模型、地址触发缓存失效；改提示词按品类失效；旧 promptVersion 设置不再生效', async () => {
     await recognize();
     await writeFile(file, 'new image');
     expect((await recognize()).cached).toBe(false);
     for (const change of [
       { model: 'next' },
-      { promptVersion: 2 },
       { baseUrl: 'http://localhost:11434', sendProviderExtras: false },
     ]) {
       const settings = await service.settings.disk();
@@ -105,12 +122,90 @@ describe('AI 识图仓库', () => {
       await writeFile(service.settings.path, JSON.stringify(settings));
       expect((await recognize()).cached).toBe(false);
     }
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // 设置里的全局 promptVersion 只保留兼容，不再影响识别缓存。
+    const settings = await service.settings.disk();
+    settings.ai.promptVersion = 99;
+    await writeFile(service.settings.path, JSON.stringify(settings));
+    expect((await recognize()).cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // 改 character 提示词 → 自动 +1，只失效 character。
+    const character = await service.kinds.get('character');
+    const updated = await service.kinds.update({
+      id: 'character',
+      aiPrompt: `${character?.aiPrompt ?? ''} 补充一句。`,
+    });
+    expect(updated.promptVersion).toBe((character?.promptVersion ?? 1) + 1);
+    expect((await recognize()).cached).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    // 改 scene 提示词不影响 character 缓存。
+    const scene = await service.kinds.get('scene');
+    await service.kinds.update({
+      id: 'scene',
+      aiPrompt: `${scene?.aiPrompt ?? ''} 场景补充。`,
+    });
+    expect((await recognize()).cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
     const body = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
     expect(body.thinking).toBeUndefined();
     expect(body.response_format).toBeUndefined();
     expect(body.messages[0].content[1].image_url.detail).toBeUndefined();
   });
+
+  it('旧缓存（键不含 kindId）不命中并重新识别，不删除旧文件', async () => {
+    await recognize();
+    const cachePathBefore = await readFile(cache, 'utf8');
+    // 模拟 v2 缓存：把 key 换回旧四要素，其他字段保留。
+    const v2 = JSON.parse(cachePathBefore);
+    v2.key = 'legacy-cache-key-without-kind';
+    await writeFile(cache, JSON.stringify(v2), 'utf8');
+
+    expect((await recognize()).cached).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const migrated = JSON.parse(await readFile(cache, 'utf8'));
+    expect(migrated.kindId).toBe('character');
+    expect(migrated.key).not.toBe('legacy-cache-key-without-kind');
+  });
+  it('场景品类使用场景提示词与 scene termKinds，缓存按 kindId 隔离', async () => {
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(
+      reply(JSON.stringify({ labels: [{ ...label, type: 'scene.lighting', name: '窗光' }] })),
+    );
+    const sceneBundle = await service.characters.create({ name: '场景测试', kindId: 'scene' });
+    const sceneId = sceneBundle.meta.id;
+    const sceneFolder = (await service.characters.findFolder(sceneId))!;
+    const sceneDir = path.join(service.characters.directory, sceneFolder);
+    await writeFile(path.join(sceneDir, '图片', '场景.png'), 'scene-fixture');
+    sceneBundle.doc.elements.push({
+      id: 'scene-ref',
+      type: 'image',
+      fileName: '场景.png',
+      originalName: '场景.png',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      pixelWidth: 100,
+      pixelHeight: 100,
+      z: 1,
+      byteSize: 13,
+    });
+    await service.characters.save(sceneId, sceneBundle);
+
+    const result = await recognizer.run(sceneId, 'scene-ref', false);
+    expect(result.kindId).toBe('scene');
+    expect(result.labels[0]?.type).toBe('scene.lighting');
+    const body = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+    expect(body.messages[0].content[0].text).toContain('scene.structure');
+    expect(body.messages[0].content[0].text).toContain('建筑构件');
+    const cache = path.join(sceneDir, '识图', '场景.png.json');
+    expect(JSON.parse(await readFile(cache, 'utf8'))).toMatchObject({ kindId: 'scene' });
+  });
+
   it('成功结果与坏 JSON 的诊断均清除服务端回显的凭据', async () => {
     const logging = [
       vi.spyOn(console, 'log'),

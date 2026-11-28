@@ -3,24 +3,17 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DIR_IMAGES, DIR_TERMS } from '../../shared/constants';
+import { DIR_IMAGES, DIR_TERMS, LEGACY_TERM_KIND_IDS } from '../../shared/constants';
 import { normalizeTermName, scanTermReferences } from '../../shared/domain';
 import { createId, sanitizeFileBaseName, shortId } from '../../shared/ids';
-import type { Term, TermKind, TermReferenceScan, TermWithStats } from '../../shared/types';
+import type { KindConfig, Term, TermReferenceScan, TermWithStats } from '../../shared/types';
 import type { TermInput, TermSaveResult } from '../../shared/ipc';
 import type { CharacterScanResult } from './characterRepo';
 import { readJsonFile, writeJsonFile } from './atomic';
 import { QwsError, errorMessage } from './errors';
 import { validateTerm } from './validate';
 
-const TERM_KINDS: TermKind[] = [
-  'garmentPart',
-  'outfitSet',
-  'action',
-  'material',
-  'pattern',
-  'other',
-];
+const LEGACY_TERM_KINDS = new Set<string>(LEGACY_TERM_KIND_IDS);
 
 export interface TermSaveOptions {
   /** 仅供种子 / 测试固定 id 使用；正常调用不传。 */
@@ -40,6 +33,7 @@ export class TermRepository {
   constructor(
     root: string,
     private readonly scanCharacterDocs: () => Promise<CharacterScanResult>,
+    private readonly getKinds: () => Promise<KindConfig[]> = async () => [],
   ) {
     this.termsDir = path.join(root, DIR_TERMS);
     this.imagesDir = path.join(this.termsDir, DIR_IMAGES);
@@ -84,8 +78,8 @@ export class TermRepository {
     const name = (input?.name ?? '').trim();
     if (name.length === 0) throw new QwsError('INVALID_INPUT', '词条名称不能为空');
     const kind = input.kind ?? 'other';
-    if (!TERM_KINDS.includes(kind)) {
-      throw new QwsError('INVALID_INPUT', `词条类型不合法：${String(kind)}`);
+    if (!(await this.isAllowedKind(kind))) {
+      throw new QwsError('INVALID_INPUT', `词条类型不合法：${String(kind)}`, { kind });
     }
 
     const files = await this.loadAllFiles();
@@ -195,6 +189,13 @@ export class TermRepository {
 
   private fileNameFor(term: Term): string {
     return `${sanitizeFileBaseName(term.name)}-${shortId(term.id, 8)}.json`;
+  }
+
+  /** 旧六值永远可用；其余必须是某个品类 termKinds 里的 id（全局唯一）。 */
+  private async isAllowedKind(kind: string): Promise<boolean> {
+    if (LEGACY_TERM_KINDS.has(kind)) return true;
+    const kinds = await this.getKinds().catch(() => []);
+    return kinds.some((item) => item.termKinds.some((option) => option.id === kind));
   }
 
   private async listTermFiles(): Promise<string[]> {
