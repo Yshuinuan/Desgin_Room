@@ -1,16 +1,23 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import type { AppSettings, ImageElement, Point, TermKind } from '../../../shared/types';
 import type { Label, Recognition } from '../../../shared/ai';
 import { TERM_KIND_LABELS } from '../../../shared/constants';
+import { findKind, termKindLabel } from '../../../shared/kinds';
 import { Button } from '../../ui/Button';
 import { normalizeTermName } from '../../../shared/domain';
 import { Modal } from '../../ui/Modal';
-import { characterActions, useCharacterDoc, useCharacterStore } from '../../stores/characterStore';
+import {
+  characterActions,
+  useCharacterDoc,
+  useCharacterMeta,
+  useCharacterStore,
+} from '../../stores/characterStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { flushPendingDrafts } from '../../stores/pendingDrafts';
 import { termActions, useTermStore } from '../../stores/termStore';
 import { toast } from '../../stores/uiStore';
+import { useTermKindCatalog } from '../terms/useTermKindCatalog';
 import { buildAnnotations, match, type Annotation } from './aiBatch';
 import './ai.css';
 
@@ -74,6 +81,20 @@ function Review({ image, id, service }: { image: ImageElement; id: string; servi
   const [result, setResult] = useState<Recognition>(),
     [rows, setRows] = useState<Draft[]>([]);
   const terms = useTermStore((s) => s.terms);
+  const { kinds } = useTermKindCatalog();
+  const meta = useCharacterMeta();
+  const currentTermKinds = findKind(kinds, meta?.kindId ?? 'character')?.termKinds ?? [];
+  const typeOptions = useMemo(() => {
+    const base =
+      currentTermKinds.length > 0
+        ? currentTermKinds
+        : Object.entries(TERM_KIND_LABELS).map(([id, label]) => ({ id, label }));
+    const seen = new Set(base.map((option) => option.id));
+    const extras = rows
+      .filter((row) => !seen.has(row.type))
+      .map((row) => ({ id: row.type, label: TERM_KIND_LABELS[row.type] ?? row.type }));
+    return [...base, ...extras];
+  }, [currentTermKinds, rows]);
   const ticket = useRef(0),
     lock = useRef(false);
   const created = useRef(new Map<string, string>());
@@ -356,9 +377,9 @@ function Review({ image, id, service }: { image: ImageElement; id: string; servi
                         value={r.type}
                         onChange={(e) => change(i, { type: e.target.value as TermKind })}
                       >
-                        {Object.entries(TERM_KIND_LABELS).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
+                        {typeOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
                           </option>
                         ))}
                       </select>
@@ -387,7 +408,7 @@ function Review({ image, id, service }: { image: ImageElement; id: string; servi
                       {reference && (
                         <details>
                           <summary>查看词条</summary>
-                          <strong>{reference.name}</strong> · {TERM_KIND_LABELS[reference.kind]}
+                          <strong>{reference.name}</strong> · {termKindLabel(reference.kind, kinds)}
                           <p>{reference.summary || '暂无摘要'}</p>
                           {reference.points.length > 0 && (
                             <ul>

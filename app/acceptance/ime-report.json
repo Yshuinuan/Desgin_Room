@@ -1,28 +1,28 @@
 {
-  "startedAt": "2026-11-26T13:50:36.095Z",
+  "startedAt": "2026-11-28T22:06:13.531Z",
   "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-ime-e2e",
   "passed": 13,
   "failed": 0,
   "results": [
     {
-      "name": "1 首页快速新建",
+      "name": "1 首页建立收藏品（原快速新建）",
       "status": "pass",
       "detail": {
         "createdName": "Miko"
       }
     },
     {
-      "name": "2 角色表单（新建 / 编辑）",
+      "name": "2 角色编辑表单（IME 不误提交）",
       "status": "pass",
       "detail": {
-        "createdName": "表单角色"
+        "createdName": "Miko改"
       }
     },
     {
-      "name": "3 顶栏角色切换器",
+      "name": "3 顶栏收藏品切换器",
       "status": "pass",
       "detail": {
-        "switchedTo": "uhea5e3py9ep"
+        "switchedTo": "0bs3gaxunwen"
       }
     },
     {
@@ -63,11 +63,11 @@
       }
     },
     {
-      "name": "9 模板项新增",
+      "name": "9 设置页新建品类（IME 不误创建）",
       "status": "pass",
       "detail": {
-        "before": 10,
-        "after": 11
+        "before": 5,
+        "after": 6
       }
     },
     {

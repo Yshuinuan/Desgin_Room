@@ -10,14 +10,15 @@ import { ImageOff } from 'lucide-react';
 
 import { CONTAINER_COLORS } from '../../../shared/constants';
 import { elementBounds, termIsEmpty } from '../../../shared/domain';
+import { termKindLabel as sharedTermKindLabel } from '../../../shared/kinds';
 import type {
   CanvasElement,
+  KindConfig,
   Point,
   TermWithStats,
 } from '../../../shared/types';
 import { characterImageUrl } from '../../../shared/urls';
 import type { WorkspaceMode } from '../../stores/workspaceModeStore';
-import { termKindLabel } from './format';
 import {
   arrowHeadMetrics,
   arrowHeadPoints,
@@ -32,6 +33,8 @@ export interface ElementViewProps {
   characterId: string | null;
   terms: readonly TermWithStats[];
   selected: boolean;
+  /** P6c：画布词条卡类型从品类 catalog 取显示名；缺省回退旧六值。 */
+  kinds?: readonly KindConfig[];
 }
 
 function boxStyle(element: CanvasElement): CSSProperties {
@@ -223,10 +226,12 @@ export const TermCardElementView = memo(function TermCardElementView({
   element,
   terms,
   selected,
+  kinds = [],
 }: ElementViewProps) {
   if (element.type !== 'termCard') return null;
   const term = terms.find((item) => item.id === element.termId);
   const empty = term ? termIsEmpty(term) : false;
+  const kindLabel = term ? sharedTermKindLabel(term.kind, kinds) : '无法读取';
 
   return (
     <div
@@ -236,7 +241,7 @@ export const TermCardElementView = memo(function TermCardElementView({
       style={boxStyle(element)}
       data-element-id={element.id}
       data-element-type="termCard"
-      title={term ? `${term.name} · ${termKindLabel(term.kind)}` : '词条缺失'}
+      title={term ? `${term.name} · ${kindLabel}` : '词条缺失'}
     >
       <span className="qws-canvas-termcard__beam" aria-hidden="true" />
       <div className="qws-canvas-termcard__head">
@@ -244,9 +249,7 @@ export const TermCardElementView = memo(function TermCardElementView({
         <span className="qws-canvas-termcard__name">{term ? term.name : '词条缺失'}</span>
       </div>
       <div className="qws-canvas-termcard__meta">
-        <span className="qws-canvas-termcard__kind">
-          {term ? termKindLabel(term.kind) : '无法读取'}
-        </span>
+        <span className="qws-canvas-termcard__kind">{kindLabel}</span>
       </div>
     </div>
   );

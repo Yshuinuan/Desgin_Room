@@ -28,6 +28,7 @@ import type { Bounds, CanvasElement, Point } from '../../../shared/types';
 import {
   characterActions,
   useCharacterDoc,
+  useCharacterMeta,
   useCharacterStore,
 } from '../../stores/characterStore';
 import { selectionActions, useSelectionStore } from '../../stores/selectionStore';
@@ -35,6 +36,7 @@ import { useTerms } from '../../stores/termStore';
 import { useUIStore, toast, openContextMenu, type ContextMenuEntry } from '../../stores/uiStore';
 import { useViewportStore, screenToCanvas, viewportActions } from '../../stores/viewportStore';
 import type { WorkspaceMode } from '../../stores/workspaceModeStore';
+import { useTermKindCatalog } from '../terms/useTermKindCatalog';
 import { TermPickerDialog } from '../terms/TermPickerDialog';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary';
 import { ArrowLabelEditor, TextEditor } from './InlineEditors';
@@ -235,6 +237,8 @@ export function ElementLayer({ mode }: ElementLayerProps) {
 
 const CanvasElements = memo(function CanvasElements({ mode }: ElementLayerProps) {
   const doc = useCharacterDoc();
+  const meta = useCharacterMeta();
+  const { kinds } = useTermKindCatalog();
   const characterId = useCharacterStore((state) => state.characterId);
   const selectedIds = useSelectionStore((state) => state.elementIds);
   const scale = useViewportStore((state) => state.scale);
@@ -1028,6 +1032,7 @@ const CanvasElements = memo(function CanvasElements({ mode }: ElementLayerProps)
             element={element}
             characterId={characterId}
             terms={terms}
+            kinds={kinds}
             selected={selected}
           />
         );
@@ -1129,6 +1134,7 @@ const CanvasElements = memo(function CanvasElements({ mode }: ElementLayerProps)
         onPick={(termId) => {
           addTermCard(termId);
         }}
+        defaultKindId={meta?.kindId}
       />
 
       {lightboxElement && characterId && (

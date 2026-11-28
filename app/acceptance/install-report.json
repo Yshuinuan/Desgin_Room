@@ -1,19 +1,19 @@
 {
-  "installer": "E:\\创作项目\\奇物收藏室计划\\app\\release\\奇物收藏室-Setup-1.0.3.exe",
-  "bytes": 124445400,
-  "sha256": "D5C86D7671AFC330B65B3F1E2E34BBF045474F0EB16FA1D84E8429E71363F935",
-  "appVersion": "1.0.3",
+  "installer": "E:\\创作项目\\奇物收藏室计划\\app\\release\\奇物收藏室-Setup-2.0.0.exe",
+  "bytes": 124474649,
+  "sha256": "E2FE4D082C55B937B5FC55757D0E429848A6BDBCB5CEAD00B9C25C9EF31F2F6D",
+  "appVersion": "2.0.0",
+  "schemaVersion": 3,
   "installExit": 0,
-  "installDir": "E:\\qws-install-test-103",
+  "installDir": "E:\\qws-install-test-200",
   "installDirRemovedAfterUninstall": true,
   "uninstallExit": 0,
-  "userDataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-installed-103",
+  "userDataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-installed-200",
   "userDataExists": true,
   "userDataMarker": "keep-me",
   "smokeSteps": 6,
-  "smokeErrors": 0,
   "smokeConsole": 0,
   "package": "electron-builder 26.18.0 / NSIS 3.0.4.1",
   "unsigned": true,
-  "timestamp": "2026-11-26T21:53:49"
+  "timestamp": "2026-11-29T06:09:13"
 }

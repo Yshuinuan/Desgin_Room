@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-26T13:49:49.900Z",
+  "startedAt": "2026-11-28T22:05:25.153Z",
   "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-accept",
   "results": [
     {
@@ -7,20 +7,20 @@
       "title": "新建角色 + 2 服装 + 1 动作 → 首页卡计数",
       "status": "pass",
       "detail": {
-        "characterId": "36v57tvg7lon",
-        "cardText": "验\n当前打开\n验收·新建角色\n原创\n服装 2 套 · 动作 1 个\n进度 0%\n刚刚"
+        "characterId": "4mykxudib50k",
+        "cardText": "验\n当前打开\n未归档 0\n验收·新建角色\n原创\n服装 3 套 · 动作 2 个\n进度 0%\n刚刚"
       },
-      "ms": 4676
+      "ms": 4930
     },
     {
       "id": "AC2",
       "title": "同角色重名类别 / 同类别重名容器被阻止",
       "status": "pass",
       "detail": {
-        "categoryCount": 3,
+        "categoryCount": 5,
         "containerCount": 2
       },
-      "ms": 9937
+      "ms": 9797
     },
     {
       "id": "EX3",
@@ -30,7 +30,7 @@
         "linkedContainers": 2,
         "restored": true
       },
-      "ms": 4613
+      "ms": 4625
     },
     {
       "id": "AC3",
@@ -40,14 +40,14 @@
         "before": 3,
         "after": 4
       },
-      "ms": 2436
+      "ms": 2413
     },
     {
       "id": "AC4a",
       "title": "粘贴截图进画布并落盘（重开验证在 AC4b）",
       "status": "pass",
       "detail": {
-        "imageId": "8u74go350tb6",
+        "imageId": "bnfbejrtbdj0",
         "x": 285,
         "y": 113,
         "natural": {
@@ -55,17 +55,17 @@
           "width": 320
         }
       },
-      "ms": 2457
+      "ms": 2467
     },
     {
       "id": "AC5",
       "title": "原图从硬盘删除后，画布上的库内副本仍在",
       "status": "pass",
       "detail": {
-        "imageId": "29nqsgm1jm0l",
+        "imageId": "on8gs4a08tbh",
         "elements": 1
       },
-      "ms": 2880
+      "ms": 2875
     },
     {
       "id": "EX4",
@@ -74,7 +74,7 @@
       "detail": {
         "byteSize": 22020096
       },
-      "ms": 3174
+      "ms": 3195
     },
     {
       "id": "AC6",
@@ -84,7 +84,7 @@
         "imageDx": 120,
         "arrowDx": 120
       },
-      "ms": 2878
+      "ms": 2870
     },
     {
       "id": "AC7",
@@ -95,22 +95,22 @@
         "domAfterPaste": 36,
         "domAfterUndo": 6,
         "restored": 8,
-        "modalText": "删除容器？\n「上衣层」将从报告与画布移除，4 条关联会解除，元素保留；其中 3 个元素会变成未归档。\n取消\n删除容器"
+        "modalText": "删除容器？\n「上衣层」将从报告与画布移除，4 条关联会解除，4 个元素保留；其中 3 个元素会变成未归档。\n取消\n删除容器"
       },
-      "ms": 9499
+      "ms": 9509
     },
     {
       "id": "AC8",
       "title": "新建容器自动关联；改容器形状关联不变",
       "status": "pass",
       "detail": {
-        "containerId": "wuzsog4a8ci5",
+        "containerId": "np60gr8qt9az",
         "associations": [
           "el-c-img",
           "el-c-arrow"
         ]
       },
-      "ms": 5146
+      "ms": 5193
     },
     {
       "id": "AC11",
@@ -119,7 +119,7 @@
       "detail": {
         "elements": 8
       },
-      "ms": 2070
+      "ms": 2038
     },
     {
       "id": "AC12",
@@ -128,17 +128,17 @@
       "detail": {
         "countText": "7/11"
       },
-      "ms": 2788
+      "ms": 2770
     },
     {
       "id": "AC13",
-      "title": "改全局模板不影响已建类别；新类别复制新模板",
+      "title": "改品类预设不影响已建类别；新类别复制新预设",
       "status": "pass",
       "detail": {
         "existingItems": 11,
         "newItems": 11
       },
-      "ms": 3546
+      "ms": 5219
     },
     {
       "id": "AC18",
@@ -149,7 +149,7 @@
           "袴改"
         ]
       },
-      "ms": 2774
+      "ms": 2784
     },
     {
       "id": "AC24/25",
@@ -160,7 +160,7 @@
         "noteGroups": 1,
         "pointGroups": 1
       },
-      "ms": 2987
+      "ms": 2954
     },
     {
       "id": "AC19",
@@ -170,7 +170,7 @@
         "blockedText": "还有 1 处引用",
         "removed": true
       },
-      "ms": 5329
+      "ms": 5398
     },
     {
       "id": "AC20",
@@ -182,7 +182,7 @@
           "空词条"
         ]
       },
-      "ms": 1445
+      "ms": 1433
     },
     {
       "id": "AC15/16/9",
@@ -220,21 +220,21 @@
           "上衣层"
         ]
       },
-      "ms": 2582
+      "ms": 2591
     },
     {
       "id": "AC17",
       "title": "导出 Markdown：图片可显示、文字不乱码",
       "status": "pass",
       "detail": {
-        "mdPath": "E:\\创作项目\\奇物收藏室计划\\.p6\\acc-out\\export\\报告-验收·报告-20261126.md",
+        "mdPath": "E:\\创作项目\\奇物收藏室计划\\.p6\\acc-out\\export\\报告-验收·报告-20261129.md",
         "assetFiles": [
           "1-第二张图.png",
           "2-同一张图.png"
         ],
-        "bytes": 681
+        "bytes": 689
       },
-      "ms": 1097
+      "ms": 1112
     },
     {
       "id": "AC10",
@@ -247,7 +247,7 @@
         ],
         "elements": 4
       },
-      "ms": 3493
+      "ms": 3495
     },
     {
       "id": "AC7b",
@@ -256,48 +256,48 @@
       "detail": {
         "containers": 3
       },
-      "ms": 1517
+      "ms": 1510
     },
     {
       "id": "AC4b",
       "title": "关程序重开后，粘贴图片仍在、位置不变",
       "status": "pass",
       "detail": {
-        "imageId": "8u74go350tb6",
+        "imageId": "bnfbejrtbdj0",
         "x": 285,
         "y": 113
       },
-      "ms": 6675
+      "ms": 6526
     },
     {
       "id": "AC-DRAFT",
       "title": "P2 文本草稿：输入后立即关窗，重开仍在",
       "status": "pass",
       "detail": {
-        "marker": "P6-DRAFT-1795700972758",
+        "marker": "P6-DRAFT-1795903508976",
         "persisted": true
       },
-      "ms": 7288
+      "ms": 6753
     },
     {
       "id": "EX1",
       "title": "损坏角色 JSON：首页读取失败卡片，不覆盖原文件",
       "status": "pass",
       "detail": {
-        "failureText": "有 1 个角色目录读取失败，未显示在角色墙。应用没有修改这些文件； 修好文件后点「重试」，或打开所在目录手工检查。\n重试\n坏角色-202611250000\n读取失败\nE:\\创作项目\\奇物收藏室计划\\.p6\\data-accept\\角色\\坏角色-202611250000\nJSON 解析失败：E:\\创作项目\\奇物收藏室计划\\.p6\\data-accept\\角色\\坏角色-202611250000\\角色.json（Expected property name or '}' in JSON at position 2 (line 1 column 3)）\n打开所在目录",
+        "failureText": "有 1 个收藏品目录读取失败，未显示在首页。应用没有修改这些文件； 修好文件后点「重试」，或打开所在目录手工检查。\n重试\n坏角色-202611250000\n读取失败\nE:\\创作项目\\奇物收藏室计划\\.p6\\data-accept\\收藏品\\坏角色-202611250000\nJSON 解析失败：E:\\创作项目\\奇物收藏室计划\\.p6\\data-accept\\收藏品\\坏角色-202611250000\\收藏品.json（Expected property name or '}' in JSON at position 2 (line 1 column 3)）\n打开所在目录",
         "fileUnchanged": true
       },
-      "ms": 3567
+      "ms": 3421
     },
     {
       "id": "EX2",
       "title": "缺图：画布占位、报告占位、导出不中断",
       "status": "pass",
       "detail": {
-        "mdPath": "E:\\创作项目\\奇物收藏室计划\\.p6\\acc-out\\export\\报告-验收·缺图-20261126.md",
-        "reportText": "奇物收藏室\n首页\n词条库\n选择角色\n搜索\n返回工作台\n已保存\n拖动章 / 节标题调整顺序\n复制 Markdown\n导出 Markdown\n验收·缺图 · 结构报告\n\n服装 1 套 · 动作 0 个 / 图片 2 张\n\n01\n缺图章\n服装套\n拆解 0/10\n1.1\n缺图节\n[图片缺失：丢失的原图.png]\n图 1 · 丢失的原图.png\n图 2\n图 2 · 存在的图.png\n\n未拆完 —— 整体剪影、分层、部件清单、材质与质感、纹样与图案、配色、配饰与道具、结构线与接缝、穿脱与可动性、出处与考据\n\n生成时间：2026-11-26 21:49\n数据版本：1"
+        "mdPath": "E:\\创作项目\\奇物收藏室计划\\.p6\\acc-out\\export\\报告-验收·缺图-20261129.md",
+        "reportText": "奇物收藏室\n首页\n词条库\n选择收藏品\n搜索\n返回工作台\n已保存\n拖动章 / 顶层节调整顺序\n复制 Markdown\n导出 Markdown\n验收·缺图 · 结构报告\n品类：角色\n\n服装 1 套 · 动作 0 个 / 图片 2 张\n\n01\n缺图章\n服装套\n拆解 0/10\n1.1\n缺图节\n[图片缺失：丢失的原图.png]\n图 1 · 丢失的原图.png\n图 2\n图 2 · 存在的图.png\n\n未拆完 —— 整体剪影、分层、部件清单、材质与质感、纹样与图案、配色、配饰与道具、结构线与接缝、穿脱与可动性、出处与考据\n\n生成时间：2026-11-29 06:05\n数据版本：3"
       },
-      "ms": 1845
+      "ms": 1859
     },
     {
       "id": "AC21/22",
@@ -308,7 +308,7 @@
         "imageFiles": 2,
         "terms": 3
       },
-      "ms": 3583
+      "ms": 3408
     }
   ],
   "passed": 27,

@@ -1,0 +1,28 @@
+{
+  "startedAt": "2026-11-28T22:03:35.865Z",
+  "passed": 2,
+  "failed": 0,
+  "results": [
+    {
+      "name": "旧 1.0.3 打开 v3 数据：记录真实表现（不强制拒绝）",
+      "status": "pass",
+      "detail": {
+        "version": "1.0.3",
+        "roleCount": 0,
+        "body": "奇物收藏室\n首页\n词条库\n选择角色\n搜索\n角色墙\n\n共 0 个角色 · 0 个没拆完 · 0 个有未归档\n\n快速新建\n填写更多信息\n全部\n没拆完\n有未归档\n按标签\n标签\n全部标签\n排序\n最近编辑\n名字\n进度从低到高\n新建角色\n还没有角色\n新建一个，开始拆解。数据会保存为本地文件。\n新建角色"
+      }
+    },
+    {
+      "name": "回滚：1.0.3 打开备份角色、图片和报告",
+      "status": "pass",
+      "detail": {
+        "version": "1.0.3",
+        "roles": 7,
+        "image": {
+          "complete": true,
+          "naturalWidth": 320
+        }
+      }
+    }
+  ]
+}

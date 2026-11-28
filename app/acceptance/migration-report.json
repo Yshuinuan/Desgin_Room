@@ -1,0 +1,35 @@
+{
+  "startedAt": "2026-11-28T22:03:26.833Z",
+  "passed": 3,
+  "failed": 0,
+  "results": [
+    {
+      "name": "迁移：收藏品/、备份、schema v3、品类、模板、类别/图片/词条完整",
+      "status": "pass",
+      "detail": {
+        "schema": 3,
+        "backupDir": "角色-v1备份",
+        "roles": 7,
+        "image": {
+          "complete": true,
+          "naturalWidth": 320
+        }
+      }
+    },
+    {
+      "name": "备份名冲突：已有 角色-v1备份 时迁移到 -2，旧备份不动",
+      "status": "pass",
+      "detail": {
+        "backupDir": "角色-v1备份-2"
+      }
+    },
+    {
+      "name": "失败注入：目标不完整时中止，旧数据与 schema 2 保留；修复后可重试",
+      "status": "pass",
+      "detail": {
+        "error": "旧数据迁移失败，已停止写入（旧数据未删除，可修复后重跑）：JSON 解析失败：E:\\创作项目\\奇物收藏室计划\\.p6\\p6c-migration\\work-current\\收藏品\\验收·报告-202611262156\\收藏品.json（Expected property name or '}' in JSON at position 2 (line 1 column 3)）",
+        "retried": true
+      }
+    }
+  ]
+}

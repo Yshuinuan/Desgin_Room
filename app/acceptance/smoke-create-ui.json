@@ -1,0 +1,67 @@
+{
+  "startedAt": "2026-11-28T22:08:21.576Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0",
+  "characterId": "7ibdcskwlk21",
+  "steps": [
+    {
+      "name": "home",
+      "requested": "#/",
+      "actualHash": "#/",
+      "saveState": null,
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-home.png"
+    },
+    {
+      "name": "terms",
+      "requested": "#/terms",
+      "actualHash": "#/terms",
+      "saveState": null,
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-terms.png"
+    },
+    {
+      "name": "workspace-canvas",
+      "requested": "#/character/7ibdcskwlk21/workspace",
+      "actualHash": "#/character/7ibdcskwlk21/workspace",
+      "saveState": "saved",
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-workspace-canvas.png"
+    },
+    {
+      "name": "workspace-partition",
+      "requested": "#/character/7ibdcskwlk21/workspace?mode=partition&focus=abc&category=cat1&container=con1",
+      "actualHash": "#/character/7ibdcskwlk21/workspace?mode=partition&focus=abc&category=cat1&container=con1",
+      "saveState": "saved",
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-workspace-partition.png"
+    },
+    {
+      "name": "report",
+      "requested": "#/character/7ibdcskwlk21/report",
+      "actualHash": "#/character/7ibdcskwlk21/report",
+      "saveState": "saved",
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-report.png"
+    },
+    {
+      "name": "unknown-route",
+      "requested": "#/no-such-route",
+      "actualHash": "#/",
+      "saveState": null,
+      "errors": [],
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-2.0.0-out\\smoke-unknown-route.png"
+    },
+    {
+      "name": "ui-create-character",
+      "detail": {
+        "ok": true,
+        "hash": "#/character/lfy35jsu9m6g/workspace",
+        "saveState": "saved",
+        "body": "奇物收藏室\n首页\n词条库\n冒烟新建角色\n搜索\n画布\n划分\n100%\n报告\n选择\n选图\n加文本\n箭头\n词条\n撤销\n重做\n100%\n显示全部\n1:1\n100%\n收起检查器\n冒烟新建角色\n原创\n拆解概览\n服装 / 动作\n服装 1 套 · 动作 1 个\n总进度\n0%\n未归档\n全部已归档\n元素总数\n0\n在画布上单击元素查看详情；Shift+单击多选，空白处拖动框选，Ctrl+A 全选。\n未归档 0\n元素 0\n已保存\n收藏品已创建"
+      }
+    }
+  ],
+  "console": [],
+  "bodyText": "奇物收藏室\n首页\n词条库\n冒烟新建角色\n搜索\n画布\n划分\n100%\n报告\n选择\n选图\n加文本\n箭头\n词条\n撤销\n重做\n100%\n显示全部\n1:1\n100%\n收起检查器\n冒烟新建角色\n原创\n拆解概览\n服装 / 动作\n服装 1 套 · 动作 1 个\n总进度\n0%\n未归档\n全部已归档\n元素总数\n0\n在画布上单击元素查看详情；Shift+单击多选，空白处拖动框选，Ctrl+A 全选。\n未归档 0\n元素 0\n已保存\n收藏品已创建",
+  "finishedAt": "2026-11-28T22:08:31.192Z"
+}

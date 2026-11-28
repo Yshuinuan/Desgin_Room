@@ -1,7 +1,7 @@
 /**
  * 开发自检（仅当环境变量 `QWS_SMOKE_DIR` 存在时运行）：
  * - 默认：依次打开四条路由 + 未知路由兜底，截图并收集渲染层错误，写 `smoke-report.json`。
- * - `QWS_SMOKE_CREATE_UI=1`：在首页用真实 UI 填名字并点「新建角色」，验证建角色 → 进工作台。
+ * - `QWS_SMOKE_CREATE_UI=1`：在首页走页面级「新建」→ 品类页签 → 填名字 → 创建，验证建收藏品 → 进工作台。
  * - `QWS_SMOKE_ACTION=flush-close`：改一次元信息后立即关窗，验证关闭前强制落盘（AC11）。
  * 不参与正常启动流程。
  */
@@ -147,22 +147,39 @@ export async function runSmoke(options: SmokeOptions): Promise<void> {
       console.log(`[smoke] ${step.name} → ${actualHash}`);
     }
 
-    /* AC3：真实 UI 新建角色 → 自动跳工作台。 */
+    /* P4c/P6c：页面级唯一「新建」→ 品类页签 → 填名字 → 创建 → 自动跳工作台。 */
     if (process.env.QWS_SMOKE_CREATE_UI === '1') {
       const newName = process.env.QWS_SMOKE_NEW_NAME ?? '冒烟新建角色';
       await execute(`window.location.hash = '#/'; true`);
       await wait(700);
       const result = await execute<Record<string, unknown>>(`
         (async () => {
-          const input = document.querySelector('.qws-home__form input');
-          const button = document.querySelector('.qws-home__form button');
-          if (!input || !button) return { ok: false, reason: '首页表单未找到' };
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const buttonByText = (text) =>
+            [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === text);
+          const newButton = buttonByText('新建');
+          if (!newButton) return { ok: false, reason: '页面级「新建」按钮未找到' };
+          newButton.click();
+          await sleep(400);
+          const dialog = document.querySelector('.qws-create');
+          if (!dialog) return { ok: false, reason: '建立收藏品弹窗未打开' };
+          const kindTab = [...document.querySelectorAll('.qws-create__kindtabs [role="tab"]')]
+            .find((item) => item.textContent?.trim() === '角色');
+          if (!kindTab) return { ok: false, reason: '品类页签「角色」未找到' };
+          kindTab.click();
+          await sleep(150);
+          const input = document.querySelector('.qws-create form input');
+          if (!input) return { ok: false, reason: '收藏品名称输入框未找到' };
           const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           setter.call(input, ${JSON.stringify(newName)});
           input.dispatchEvent(new Event('input', { bubbles: true }));
-          await new Promise((resolve) => setTimeout(resolve, 150));
-          button.click();
-          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await sleep(200);
+          const createButton = [...document.querySelectorAll('button')]
+            .find((item) => item.textContent?.includes('创建并进入画布'));
+          if (!createButton) return { ok: false, reason: '「创建并进入画布」按钮未找到' };
+          if (createButton.disabled) return { ok: false, reason: '「创建并进入画布」仍 disabled' };
+          createButton.click();
+          await sleep(1800);
           return {
             ok: window.location.hash.includes('/workspace'),
             hash: window.location.hash,

@@ -344,8 +344,96 @@ async function test() {
   await until(() => aborted, 'request aborted on role switch');
   late(Response.json({ choices: [{ message: { content: JSON.stringify({ labels }) } }] }));
   assert.equal((await service.characters.load(other.meta.id)).doc.elements.length, 0);
+
+  // P6c：场景品类使用 scene termKinds；AI 候选类型下拉必须能显示/选中。
+  const scene = await service.characters.create({ name: '场景验收', kindId: 'scene' });
+  const sceneImage = await service.images.importBytes(
+    { kind: 'character', characterId: scene.meta.id },
+    { originalName: '场景图.png', bytes: png, pixelWidth: 4096, pixelHeight: 2048 },
+  );
+  await service.characters.save(scene.meta.id, {
+    meta: scene.meta,
+    doc: {
+      characterId: scene.meta.id,
+      categories: [],
+      containers: [],
+      elements: [
+        {
+          id: 'scene-img',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 200,
+          z: 1,
+          fileName: sceneImage.fileName,
+          originalName: '场景图.png',
+          pixelWidth: 4096,
+          pixelHeight: 2048,
+          byteSize: sceneImage.byteSize,
+        },
+      ],
+    },
+  });
+  global.fetch = async () =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              labels: [
+                {
+                  name: '石阶',
+                  type: 'scene.structure',
+                  bbox: [0.1, 0.2, 0.2, 0.2],
+                  note: '前景',
+                  confidence: 0.9,
+                },
+                {
+                  name: '树影',
+                  type: 'scene.vegetation',
+                  bbox: [0.4, 0.2, 0.2, 0.2],
+                  note: '中景',
+                  confidence: 0.85,
+                },
+                {
+                  name: '侧光',
+                  type: 'scene.lighting',
+                  bbox: [0.7, 0.2, 0.2, 0.2],
+                  note: '主光',
+                  confidence: 0.8,
+                },
+              ],
+            }),
+          },
+        },
+      ],
+    });
+  await open('/character/' + scene.meta.id + '/workspace?focus=scene-img');
+  await click('识别标签');
+  await waitRows();
+  const sceneSelect = await evaluate(`
+    (() => {
+      const select = document.querySelector('.ai-review select[aria-label="类型"]');
+      if (!select) return null;
+      return {
+        value: select.value,
+        options: [...select.options].map((option) => ({ value: option.value, text: option.textContent })),
+      };
+    })()
+  `);
+  assert.ok(sceneSelect, '场景 AI 候选类型下拉不存在');
+  assert.ok(
+    sceneSelect.options.some(
+      (option) => option.value === 'scene.structure' && option.text === '建筑构件',
+    ),
+    '场景 AI 类型下拉缺少 scene.structure/建筑构件：' + JSON.stringify(sceneSelect),
+  );
+  assert.equal(sceneSelect.value, 'scene.structure');
+  await click('取消');
+
   console.log(
-    'PASS Electron recognition, preview, corrected tip, double click, undo/redo, saved references, report preview and Markdown',
+    'PASS Electron recognition, preview, corrected tip, double click, undo/redo, saved references, report preview and Markdown; scene AI types',
   );
 }
 

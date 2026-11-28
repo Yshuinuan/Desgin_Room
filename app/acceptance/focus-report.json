@@ -1,18 +1,18 @@
 {
-  "startedAt": "2026-11-26T13:50:49.660Z",
+  "startedAt": "2026-11-28T22:06:27.386Z",
   "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-focus-e2e",
   "passed": 4,
   "failed": 0,
   "results": [
     {
-      "name": "新建角色弹层：输入 s / shi / 巫女 焦点不跳，Esc 关闭还原焦点",
+      "name": "建立收藏品弹层：输入 s / shi / 巫女 焦点不跳，Esc 关闭还原焦点",
       "status": "pass",
       "detail": {
         "afterEsc": {
           "tag": "BUTTON",
           "cls": "qws-btn qws-btn--primary qws-btn--md",
           "placeholder": null,
-          "text": "新建角色"
+          "text": "新建"
         }
       }
     },
@@ -24,7 +24,7 @@
       }
     },
     {
-      "name": "模板弹层：输入不抢焦点，Esc 关闭",
+      "name": "设置页新建品类弹层：输入不抢焦点，Esc 关闭",
       "status": "pass",
       "detail": {
         "closed": true

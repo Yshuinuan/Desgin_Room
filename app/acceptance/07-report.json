@@ -1,0 +1,64 @@
+{
+  "startedAt": "2026-11-28T22:07:59.874Z",
+  "passed": 6,
+  "failed": 0,
+  "results": [
+    {
+      "name": "07-01 父容器可展开，子容器显示 2.1.1 / 2.1.2",
+      "status": "pass",
+      "detail": {
+        "parent": "2.1",
+        "children": [
+          "2.1.1",
+          "2.1.2"
+        ]
+      }
+    },
+    {
+      "name": "07-02 子容器不能成为父容器（无三层选项）",
+      "status": "pass",
+      "detail": [
+        {
+          "value": "",
+          "text": "无（顶层容器）"
+        },
+        {
+          "value": "nest-parent",
+          "text": "2.1 外壳"
+        }
+      ]
+    },
+    {
+      "name": "07-04/05 报告父/子各一次、编号 2.1.1/2、父备注/直属元素/子节顺序",
+      "status": "pass",
+      "detail": {
+        "parentIndex": 233,
+        "childIndex": 264,
+        "imageRefs": 4
+      }
+    },
+    {
+      "name": "07-07 删子容器：元素保留、变未归档、报告小节消失",
+      "status": "pass",
+      "detail": {
+        "status": "未归档 2\n元素 3\n已保存",
+        "elements": 3
+      }
+    },
+    {
+      "name": "07-08 删父容器：确认列子容器数、级联、元素保留、撤销恢复",
+      "status": "pass",
+      "detail": {
+        "modal": "删除父容器及其子容器？\n「外壳」及其 1 个子容器将从报告与画布移除，2 条关联会解除，1 个元素保留；其中 1 个元素会变成未归档。\n取消\n删除容器",
+        "restored": true
+      }
+    },
+    {
+      "name": "07-09 同类别父/子标题唯一",
+      "status": "pass",
+      "detail": {
+        "error": "该类别下已有同名容器"
+      }
+    }
+  ]
+}

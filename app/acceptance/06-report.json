@@ -1,0 +1,119 @@
+{
+  "startedAt": "2026-11-28T22:07:42.362Z",
+  "passed": 13,
+  "failed": 0,
+  "results": [
+    {
+      "name": "06-02/16/17 双页签、唯一新建、默认品类",
+      "status": "pass",
+      "detail": {
+        "tabs": [
+          "角色\n6",
+          "奇物\n0"
+        ],
+        "newCount": 1,
+        "inTabs": false
+      }
+    },
+    {
+      "name": "06-03 新建场景 → 品类/类别/清单/直接进画布/卡片",
+      "status": "pass",
+      "detail": {
+        "sceneId": "q3ytg6y3xheh",
+        "category": "场景拆解",
+        "checklist": 8
+      }
+    },
+    {
+      "name": "06-04 场景类别改名 → 报告章标题跟着变",
+      "status": "pass",
+      "detail": {
+        "category": "正门拆解"
+      }
+    },
+    {
+      "name": "06-05 场景清单删到 2 项 → 进度 x/2 与报告一致",
+      "status": "pass",
+      "detail": {
+        "remaining": 2
+      }
+    },
+    {
+      "name": "06-06/19 自定义品类「生物」→ 可建收藏品/报告/下次页签仍在",
+      "status": "pass",
+      "detail": {
+        "customKindId": "kind-6usdcokt",
+        "customRoleId": "65vnflj182sf",
+        "tabs": [
+          "角色",
+          "场景",
+          "物品",
+          "载具",
+          "建筑",
+          "生物",
+          "新建品类"
+        ]
+      }
+    },
+    {
+      "name": "06-07 有收藏品的自定义品类删除被阻止",
+      "status": "pass",
+      "detail": {
+        "disabled": true
+      }
+    },
+    {
+      "name": "06-08 场景内同名类别被阻止",
+      "status": "pass",
+      "detail": {
+        "duplicateBlocked": true
+      }
+    },
+    {
+      "name": "06-P3c 词条卡场景类型 label / 选择器 defaultKindId",
+      "status": "pass",
+      "detail": {
+        "hint": "只填名称即可；类型默认「场景 · 其他」，其余字段去词条库补。",
+        "label": "建筑构件"
+      }
+    },
+    {
+      "name": "06-09 同一词条在角色/场景共用一条、引用合计",
+      "status": "pass",
+      "detail": {
+        "before": 1,
+        "after": 3
+      }
+    },
+    {
+      "name": "06-10 搜索当前页签 / 全部搜 / 品类标签",
+      "status": "pass",
+      "detail": {
+        "other": true,
+        "all": true
+      }
+    },
+    {
+      "name": "06-11 报告抬头显示收藏品名 · 结构报告 + 品类",
+      "status": "pass",
+      "detail": {
+        "header": true
+      }
+    },
+    {
+      "name": "06-18 新建载具 → 直接进画布、载具类别/清单",
+      "status": "pass",
+      "detail": {
+        "id": "mll8yg3zgut5"
+      }
+    },
+    {
+      "name": "06-P3c-2 termKind 改名/删除后画布词条卡不崩",
+      "status": "pass",
+      "detail": {
+        "renamedLabel": "建筑构件改",
+        "afterDelete": "其他"
+      }
+    }
+  ]
+}

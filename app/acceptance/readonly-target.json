@@ -1,0 +1,8 @@
+{
+  "writable": false,
+  "error": "旧数据迁移失败，已停止写入（旧数据未删除，可修复后重跑）：迁移失败：E:\\创作项目\\奇物收藏室计划\\.p6\\p6c-migration\\readonly-target\\角色\\验收·报告-202611262156（EPERM: operation not permitted, mkdir 'E:\\创作项目\\奇物收藏室计划\\.p6\\p6c-migration\\readonly-target\\收藏品\\.migrating-验收·报告-202611262156-c4ftju'；旧数据未删除）",
+  "hasRole": true,
+  "hasBackup": false,
+  "schema": 2,
+  "method": "icacls deny W on 收藏品 + ensureDataRoot"
+}

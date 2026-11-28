@@ -1,7 +1,7 @@
 # 奇物收藏室 · app
 
 本地单人使用的二次元角色拆解工作台（Electron + React + TypeScript + Vite + electron-builder）。
-本目录是 v1.0.3 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单、词条库、首页与检索、设置页、AI 识图、报告与导出，以及 Windows 安装包。
+本目录是 v2.0.0 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单（含两级容器）、词条库、首页与检索、收藏品/品类、设置页、AI 识图、报告与导出，以及 Windows 安装包。
 
 - 默认离线；AI 识图默认关闭。在顶栏「设置」中启用并配置服务后，画布选中一张图片并主动点「识别标签」时，应用才会向配置的服务发送该图片。
 - 数据是纯文件目录，拷走整个根目录即完整备份；API key 明文保存在数据目录的 `设置.json`，分享/备份时注意保护。
@@ -35,9 +35,9 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 
 ### 安装包
 
-- 安装包：`app/release/奇物收藏室-Setup-1.0.3.exe`（NSIS，非一键安装，可改安装目录）。
+- 安装包：`app/release/奇物收藏室-Setup-2.0.0.exe`（NSIS，非一键安装，可改安装目录）。
 - 免安装目录：`app/release/win-unpacked/奇物收藏室.exe`，整个目录拷走即可运行。
-- 应用名「奇物收藏室」，版本 `1.0.3`，appId `com.qiwu.collectionroom`。
+- 应用名「奇物收藏室」，版本 `2.0.0`，appId `com.qiwu.collectionroom`，数据 schema `3`。
 - 安装包**未做代码签名**，Windows SmartScreen 会提示「未知发布者」，属预期；点「更多信息 → 仍要运行」即可。
 - 安装 / 卸载只动程序目录与快捷方式，**不会删除** `文档\奇物收藏室` 或 `QWS_DATA_ROOT` 指向的用户数据。
 - 图标为占位几何图（`build/icon.ico`），后续美术替换时保持文件名即可。
@@ -71,23 +71,25 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 
 ```
 奇物收藏室/
-  角色/
-    示例角色·巫女-202611250002/     ← 清洗后的角色名-YYYYMMDDHHmm（重名追加 -2、-3；改名不改文件夹）
-      角色.json                    ← CharacterMeta
-      画布.json                    ← CanvasDoc（类别、容器、元素）
-      图片/                        ← 入库图片（<清洗原名>-<内容哈希前8位>.<ext>）
-      识图/                        ← AI 识别缓存（<图片入库名>.json；仅 AI 使用时创建）
+  收藏品/
+    示例角色·巫女-202611250002/     ← 清洗后的角色/收藏品名-YYYYMMDDHHmm
+      收藏品.json                   ← CharacterMeta（含 kindId）
+      画布.json                     ← CanvasDoc（类别、容器、元素）
+      图片/                         ← 入库图片（<清洗原名>-<内容哈希前8位>.<ext>）
+      识图/                         ← AI 识别缓存（<图片入库名>.json；仅 AI 使用时创建）
+  角色-v1备份/                      ← 仅旧 1.0.3 迁移成功后出现；不自动删除
   词条/
-    袴-sterm001.json               ← <可读名>-<id8>.json
-    图片/                          ← 词条参考图（唯一文件，可被多个词条引用）
-  模板/
-    服装.json                       ← 10 项默认清单
-    动作.json                       ← 8 项默认清单
+    袴-sterm001.json                ← <可读名>-<id8>.json
+    图片/                           ← 词条参考图（唯一文件，可被多个词条引用）
+  品类.json                         ← 五个内置品类 + 自定义品类配置
+  模板/                             ← 旧 1.0.3 模板（只读备份；v3 不再作为数据源）
   导出/
-  设置.json                        ← { dataVersion, schemaVersion, createdAt, ai }
+  设置.json                         ← { dataVersion, schemaVersion, kindsVersion, migration?, ai }
 ```
 
-- 首次启动自动创建以上目录、`设置.json`、两套默认模板；已有文件不覆盖。
+- 首次启动自动创建以上目录、`设置.json`、`品类.json`；已有文件不覆盖。
+- **旧 1.0.3 数据首次启动 2.0.0**：自动把 `角色/` 复制为 `收藏品/`、`角色.json` → `收藏品.json`、类别补 `kindId`、容器补 `parentId`，成功后把旧目录改名为 `角色-v1备份/`；失败停止写入、旧数据不删，可修复后重跑。旧模板合并进 character 预设，文件保留。
+- 回滚：退出应用，把 `角色-v1备份/` 改回 `角色/`、移走 `收藏品/`，用 1.0.3 打开。详见 §14。
 - 数据目录不可写时：弹可读错误、`AppInfo.writable=false`、所有写操作返回 `DATA_ROOT_UNAVAILABLE`，不会静默丢数据。
 - 目录里所有 JSON 都是 UTF-8、2 空格缩进、带结尾换行；写文件走「临时文件 → fsync → rename」，同一文件串行排队。
 - 读损坏 JSON 会返回带**文件路径**的 `PARSE_ERROR`，且绝不覆盖原文件。
@@ -101,7 +103,7 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 | `QWS_DATA_ROOT` | 覆盖数据根目录（优先级最高；种子 / 测试 / 迁移用） |
 | `VITE_DEV_SERVER_URL` | 由 `scripts/dev.mjs` 注入；存在时主进程加载 dev server，否则加载 `dist/index.html` |
 | `QWS_SMOKE_DIR` | 开发自检：存在时启动后按步骤打开路由、截图、收集渲染层错误并写 `smoke-report.json` |
-| `QWS_SMOKE_CREATE_UI=1` | 自检附加：在首页用真实 UI 填名字并点「新建角色」，验证建角色 → 跳工作台 |
+| `QWS_SMOKE_CREATE_UI=1` | 自检附加：首页页面级「新建」→ 选品类 → 填名字 → 创建，验证建收藏品 → 跳工作台 |
 | `QWS_SMOKE_NEW_NAME` | 上面那步使用的角色名（默认「冒烟新建角色」） |
 | `QWS_SMOKE_ACTION=flush-close` | 自检附加：改一次元信息后 100ms 内关窗，验证关闭前强制落盘（AC11） |
 | `QWS_SMOKE_NOTE` | flush-close 写入的备注标记（默认带时间戳） |
@@ -134,6 +136,7 @@ app/
       ids.ts                    # id、文件名字符串清洗、时间戳格式化
       urls.ts                   # qws:// URL 生成与安全解析
       ai.ts                     # AI 设置默认值、请求 / 候选类型
+      kinds.ts                  # 品类配置、五类内置、自定义品类、termKind 助手
     main/
       index.ts                  # 入口：单实例、协议、IPC、菜单、窗口、退出落盘
       window.ts                 # BrowserWindow（1280×800 / 最小 1024×680 / 沙箱）
@@ -143,7 +146,7 @@ app/
       protocol/qwsProtocol.ts   # qws:// 图片协议（限数据根、防穿越、404）
       ipc/registerIpc.ts        # IPC handler，统一 { ok, data } / { ok:false, error }
       ai/                       # AI 识图：请求、图片压缩、缓存、标签解析、取消
-      storage/                  # 原子写、校验、角色 / 词条 / 模板 / 设置仓库、图片、导出
+      storage/                  # 原子写、校验、角色 / 词条 / 模板 / 设置仓库、迁移、品类、图片、导出
       seed/                     # 种子数据 + 程序生成 PNG + Electron 种子入口
     preload/index.ts            # 沙箱单文件：只暴露 window.qws（通道名内联，测试对账）
     renderer/
@@ -170,15 +173,15 @@ P1–P5 只改各自的 `features/<模块>` 目录。缺字段 / API 先报总�
 
 文件名是中文，字段名是英文（便于工具处理；本文件即字段字典）。
 
-`角色.json`（`CharacterMeta`）：`id`、`name`、`aliases: string[]`、`source`、`tags: string[]`、`summary`、`coverElementId: string | null`、`note`、`createdAt`、`updatedAt`（ISO 时间）。
+`收藏品.json`（`CharacterMeta`，内部类型名保留）：`id`、`kindId`（`character` / `scene` / `object` / `vehicle` / `architecture` / 自定义）、`name`、`aliases: string[]`、`source`、`tags: string[]`、`summary`、`coverElementId: string | null`、`note`、`createdAt`、`updatedAt`（ISO 时间）。
 
 `画布.json`（`CanvasDoc`）：`characterId`、`categories`、`containers`、`elements`。
 
 | 对象 | 字段 |
 |---|---|
-| `Category` | `id`、`kind: 'outfit' \| 'action'`、`name`、`typeLabel: string \| null`、`aliases: string[]`、`sourceNote`、`note`、`order`、`disabled`、`checklist: ChecklistItem[]` |
+| `Category` | `id`、`kindId: string`（v3；旧数据同时保留 `kind: 'outfit' \| 'action'` 兼容）、`name`、`typeLabel: string \| null`、`aliases: string[]`、`sourceNote`、`note`、`order`、`disabled`、`checklist: ChecklistItem[]` |
 | `ChecklistItem` | `id`、`name`、`checked`、`note`、`order` |
-| `Container` | `id`、`title`、`categoryId: string \| null`、`note`、`colorIndex: 0–7`、`order`、`shape`、`elementIds: string[]` |
+| `Container` | `id`、`title`、`categoryId: string \| null`、`parentId: string \| null`（v3；最多两层）、`note`、`colorIndex: 0–7`、`order`、`shape`、`elementIds: string[]` |
 | `shape` | 矩形 `{ kind:'rect', x, y, width, height }`；多边形 `{ kind:'polygon', points: [{x,y}...] }`（自动闭合） |
 | 元素公共 | `id`、`type`、`x`、`y`、`width`、`height`、`z`、`aiOrigin?`（`{ model, at, confidence }`，仅 AI 落地元素） |
 | `image` | 公共 + `fileName`、`originalName`、`pixelWidth`、`pixelHeight`、`byteSize` |
@@ -186,11 +189,13 @@ P1–P5 只改各自的 `features/<模块>` 目录。缺字段 / API 先报总�
 | `arrow` | 公共 + `start: {x,y}`、`end: {x,y}`、`label`、`startElementId: string \| null`、`endElementId: string \| null`、`strokeWidth?`（1–6，默认 2.5）、`colorIndex?`（0–7，默认 4） |
 | `termCard` | 公共 + `termId` |
 
-`词条/<名>-<id8>.json`（`Term`）：`id`、`name`、`aliases: string[]`、`kind`（`garmentPart | outfitSet | action | material | pattern | other`）、`summary`、`points: string[]`、`images: [{ fileName, originalName }]`、`createdAt`、`updatedAt`。
+`词条/<名>-<id8>.json`（`Term`）：`id`、`name`、`aliases: string[]`、`kind: string`（v3；旧六值保留，新增品类命名空间如 `scene.structure`）、`summary`、`points: string[]`、`images: [{ fileName, originalName }]`、`createdAt`、`updatedAt`。
 
-`模板/*.json`（`ChecklistTemplate`）：`kind: 'outfit' | 'action'`、`items: [{ name, order }]`。
+`品类.json`（`KindsConfig`）：`version`、`kinds: KindConfig[]`；每个 `KindConfig` 含 `id`、`name`、`structure`（`strict | loose`）、`builtIn`、`categoryPresets`、`termKinds`、`aiPrompt`、`promptVersion`。内置五类：角色 / 场景 / 物品 / 载具 / 建筑；自定义品类的 `kindId` 建后锁死，只可改显示名和配置。
 
-`设置.json`（`AppSettings`）：`dataVersion`、`schemaVersion`、`createdAt`、`ai`。`ai` 保存 AI 识图开关、服务地址、模型、token 上限、发送扩展参数、报告标记与 **apiKey 明文**；渲染层通过 `window.qws.settings.get()` 只能拿到 `hasKey: boolean`，拿不到 apiKey。缺少 AI 字段的旧 `设置.json` 按 `AI_DEFAULTS` 迁移补齐。
+`模板/*.json`：旧 1.0.3 模板文件，v3 仅作迁移来源 / 备份保留，不再作为新类别数据源。
+
+`设置.json`（`AppSettings`）：`dataVersion`（3）、`schemaVersion`（3）、`kindsVersion`、`createdAt`、`migration?`（`{ at, fromSchema, backupDir, copiedCount }`）、`ai`。`ai` 保存 AI 识图开关、服务地址、模型、token 上限、发送扩展参数、报告标记与 **apiKey 明文**；渲染层通过 `window.qws.settings.get()` 只能拿到 `hasKey: boolean`，拿不到 apiKey。缺少 AI 字段的旧 `设置.json` 按 `AI_DEFAULTS` 迁移补齐。
 
 写盘前的校验（主进程）：`id` 唯一、`categoryId` 存在、`container.elementIds` / 箭头两端引用存在、类别与同类别容器不重名、元素与清单字段类型正确、时间可解析。
 不合法直接拒绝写入并返回 `VALIDATION_ERROR`（带字段路径），不会写坏原文件。
@@ -210,10 +215,15 @@ window.qws.app.onFlushRequest(handler: () => Promise<void> | void): () => void  
 window.qws.characters.list(): Promise<ApiResult<CharacterSummary[]>>          // 最近编辑倒序；坏目录会跳过
 window.qws.characters.listFailures(): Promise<ApiResult<CharacterFolderFailure[]>>  // 读取失败的角色目录（首页失败卡片）
 window.qws.characters.revealFolder(folder: string): Promise<ApiResult<null>>  // 只接受目录名；主进程校验后打开
-window.qws.characters.create(input: CreateCharacterInput): Promise<ApiResult<{ meta, doc }>>
+window.qws.characters.create(input: CreateCharacterInput): Promise<ApiResult<{ meta, doc }>>  // input 含 kindId
 window.qws.characters.load(characterId): Promise<ApiResult<{ meta, doc }>>
 window.qws.characters.save(characterId, { meta, doc }): Promise<ApiResult<{ savedAt }>>
-window.qws.characters.remove(characterId): Promise<ApiResult<null>>            // 删整个角色目录，词条不删
+window.qws.characters.remove(characterId): Promise<ApiResult<null>>            // 删整个收藏品目录，词条不删
+
+window.qws.kinds.list(): Promise<ApiResult<KindConfig[]>>
+window.qws.kinds.create({ name }): Promise<ApiResult<KindConfig>>
+window.qws.kinds.update({ id, name, categoryPresets, termKinds, aiPrompt }): Promise<ApiResult<KindConfig>>
+window.qws.kinds.remove(kindId): Promise<ApiResult<null>>                     // 内置 / 有收藏品时拒绝
 
 window.qws.images.pick(target): Promise<ApiResult<{ canceled: boolean; files: PickedImageFile[] }>>
 window.qws.images.importImage(target, { originalName, bytes, pixelWidth, pixelHeight }): Promise<ApiResult<ImportedImage>>
@@ -380,6 +390,9 @@ measureImageSize(bytes, mime)
 - `shared/domain.test.ts`：R14 全部规则（名称归一、进度、未归档、反查、引用扫描、报告排序、点在容器内、包围盒、摘要、空词条）。
 - `shared/ids.test.ts`：文件名清洗（非法字符 / 首尾点 / 长度）、id、时间戳、扩展名。
 - `main/storage/atomic.test.ts`：原子写、并发串行、写一半失败不产生坏文件、损坏 JSON 带路径报错。
+- `main/storage/migration.test.ts`：v1/v2 → v3 复制、补 kindId/parentId、备份、幂等、模板合并、失败不覆盖。
+- `main/storage/kindsRepo.test.ts`：五类默认、自定义品类 CRUD、删除保护、kindId 锁死、提示词版本。
+- `shared/kinds.test.ts`：预设清单、品类提示词、termKind 回退、自定义品类默认值。
 - `main/storage/characterRepo.test.ts`：目录命名 / 重名追加 / 改名不改目录、保存校验、损坏数据、摘要。
 - `main/storage/termRepo.test.ts`：袴 / 袴 / 褂 唯一性、改名、引用计数、删除保护、参考图归属。
 - `main/storage/imageStore.test.ts`：命名与哈希、复用、格式、20MB、词条例图目录。
@@ -396,12 +409,12 @@ measureImageSize(bytes, mime)
 - `renderer/features/canvas/geometry.test.ts`：命中、吸附、移动 / 缩放 / 删除 / 复制、层级、画布坐标、箭头整体移动 / 内部绑定 / 颜色粗细。
 - `renderer/features/canvas/arrowCompat.test.ts`：旧箭头缺 `strokeWidth` / `colorIndex` 时补 2.5 / 4，非法值 clamp / 回退，绑定校验不放宽。
 - `renderer/features/canvas/aiBatch.test.ts`、`termCardZ.test.ts`：AI 落地元素字段 / 报告标记、词条卡底层 z 与拖卡带文字。
-- `renderer/features/partition/partitionLogic.test.ts`：名称唯一、容器形状、关联 / 补挂、组内顺序、删类别二选一、清单、模板。
+- `renderer/features/partition/partitionLogic.test.ts`：名称唯一、容器形状、关联 / 补挂、组内顺序、删类别二选一、清单、模板、两级容器 / 三层拒绝 / 自动关联跳过子范围 / 删父级联。
 - `renderer/features/home/homeModel.test.ts`：排序筛选、封面回退、表单转换、删除影响、时间文案。
 - `renderer/features/search/searchModel.test.ts`、`searchCache.test.ts`：分组命中、路径、路由、缓存、失败降级。
 - `renderer/features/terms/termLogic.test.ts`：名称归一、空词条、排序、草稿转换。
 - `renderer/features/settings/settingsModel.test.ts`：AI 表单默认值、key 留空 / 清除、maxTokens 回退、保存入参不含 hasKey。
-- `renderer/features/report/reportModel.test.ts`、`reportMarkdown.test.ts`、`reportOrder.test.ts`：章 / 节结构、元素排序、四态箭头、词条、未归档、Markdown、缺图、拖拽写回、AI 来源标记。
+- `renderer/features/report/reportModel.test.ts`、`reportMarkdown.test.ts`、`reportOrder.test.ts`：章 / 节结构、元素排序、四态箭头、词条、未归档、Markdown、缺图、拖拽写回、AI 来源标记、品类抬头、两级小节编号 `1.1.1`。
 - `preload/channels.test.ts`：preload 内联通道名与 `shared/constants.ts` 对账。
 
 离线 AI UI 自检（mock fetch，不使用真实 key/网络）：
@@ -430,7 +443,7 @@ npm run dev
 ## 9. 已知限制
 
 1. **视觉后置**：仅中性浅色一套 token，未实现 03 的双主题、深色画布、切角皮肤、发光与装饰动效；等美术文档补齐后单开「视觉收口」。
-2. **安装包未签名**：`奇物收藏室-Setup-1.0.3.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
+2. **安装包未签名**：`奇物收藏室-Setup-2.0.0.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
 3. **开发模式有 Electron 安全警告**：dev 不注入 CSP（否则 Vite HMR / React Refresh 的内联脚本会被拦），
    控制台会出现一条 `Electron Security Warning (Insecure Content-Security-Policy)`；生产构建由 `vite.config.mts` 注入 CSP，无此警告。
 4. **坏角色目录只读展示**：某个角色 JSON 损坏时 `characters.list` 仍跳过该目录以保证首页可用，首页用「读取失败」卡片显示目录名 / 路径 / 错误，可 `打开所在目录`；应用不会自动修复、不会覆盖原文件。修好文件后点「重试」。
@@ -442,20 +455,22 @@ npm run dev
 9. **`npm run seed` 依赖 Electron 启动**：种子入口在 Electron 主进程里跑以保证数据根与正式启动一致；无图形界面的机器需先配置 `QWS_DATA_ROOT` 并保证 Electron 可启动（本机 Windows 已验）。
 10. **没有数据库 / 索引**：性能上限取决于文件数与画布元素数；超过 500 个元素时画布会提示，缩放 / 拖动可能变慢。
 11. **结构树 12px 整树竖条（低优先级）**：P2 结构树滚动条在窄宽度下略占位，不影响操作；W4 未改 P0 布局。
-12. **模板双文件非原子保存（低优先级）**：`编辑全局模板` 会依次写 `服装.json` / `动作.json`，两个文件不在同一个事务里；单个文件仍是原子写，极端中断可能只更新其中一套模板，不影响已建类别清单。
+12. **旧模板文件只作备份**：2.0.0 起品类预设存在 `品类.json`，`模板/服装.json` / `动作.json` 只用于迁移合并与备份，不再由 UI 编辑。
 13. **文本草稿 flush 覆盖范围**：P2 的类别 / 容器 / 清单输入（800ms 防抖）会在关窗、切模式、切角色、离开工作台、搜索跳转前 flush；词条编辑器有自己的 400ms 保存队列与切词条 flush，新建草稿不会因关窗自动创建。右栏折叠会先 unmount 检查器，P2 草稿由组件 unmount flush 写入 store，不会丢最后一段文字。
 14. **AI 真实接口未测**：仓库内只用 mock fetch / 临时角色库跑 `npm run test:ai-ui`；没有用户 key 与网络，真实服务成功 / 失败、限流、超时未实测（ACCEPTANCE 明确标注）。
 15. **AI key 明文**：按设计保存在数据目录的 `设置.json`；只对渲染层隐藏，不加密。分享或备份数据目录前请保护该文件。
 16. **右栏折叠状态是 UI 记忆**：存在本机 `localStorage`（`qws.inspector.collapsed`），不写入角色数据；换机器 / 清缓存后恢复展开。
+17. **旧 1.0.3 不识别 v3**：无法由新代码强制让旧版拒绝；实测旧版打开 v3 显示 0 个收藏品且不损坏数据，但不能编辑/回滚，必须按 §14 手动切回备份。
+18. **07 美术文档未同步**：`03-美术与UI设计.md` §7.7 仍写“不允许嵌套”；代码已实现两级容器，视觉按最小区分（同色 + 编号/缩进）处理，等美术文档更新。
 
 ---
 
 ## 10. 版本与提交
 
-- 当前版本：`1.0.3`（`package.json` / 安装包 / `AppInfo.appVersion` 一致）。
+- 当前版本：`2.0.0`（`package.json` / 安装包 / `AppInfo.appVersion` 一致；数据 schemaVersion = 3）。
 - git 仓库在项目根；P0–P6 提交依次为 `P0:` … `P6:`；最终提交含本文件与 `ACCEPTANCE.md`。
 - 安装包与免安装目录在 `app/release/`，不入库；`node_modules/`、`dist/`、`dist-electron/`、`.qws-data/`、日志也不入库。
-- 安装包路径：`app/release/奇物收藏室-Setup-1.0.3.exe`；免安装：`app/release/win-unpacked/`。
+- 安装包路径：`app/release/奇物收藏室-Setup-2.0.0.exe`；免安装：`app/release/win-unpacked/`。
 
 ## 11. 1.0.1 修复（IME / 弹层焦点）
 
@@ -475,4 +490,15 @@ npm run dev
 - **P1c 画布修复**：图片不再依赖 `onLoad` 门控（缓存 / 切角色不白屏）；新建词条卡默认低于所有现有元素；拖动词条卡时中心落在卡内的文字一起移动，一次撤销回位；卡外图片 / 箭头不跟随。
 - **右栏折叠（P6b）**：画布 / 划分两态的右检查器可折叠为 36px 竖条（展开 320px），`localStorage['qws.inspector.collapsed']` 记忆；折叠时不挂载检查器，画布自动变宽、无横滚，不写角色数据、不进撤销栈；折叠前 P2 文本草稿由组件 unmount flush。
 - **AI 未测项**：真实服务接口需要用户 key 与网络，本轮只用 mock / 单测验收；见 `ACCEPTANCE.md` 的 1.0.3 章节。
+
+## 14. 2.0.0 大版本（收藏品/品类 + 两级容器）
+
+- **数据 schema v3**：`角色/` → `收藏品/`、`角色.json` → `收藏品.json`；新增 `品类.json`，每个收藏品带 `kindId`，类别带 `kindId`，容器带 `parentId`（最多两层），词条类型放宽为字符串并按品类分组。
+- **旧 1.0.3 迁移**：首次启动自动复制并补字段；校验通过后把旧目录改名 `角色-v1备份/`，不删除；迁移幂等，失败不写 v3 设置、可修复重跑；备份名冲突生成 `角色-v1备份-2`。旧 `模板/` 合并进 character 品类预设后仅作备份。
+- **回滚步骤**：退出 2.0.0 → 把 `角色-v1备份/` 改回 `角色/` → 把 `收藏品/` 移走（改名备份）→ 恢复旧 `设置.json`（schema 2）→ 用 1.0.3 打开。备份目录与旧设置不要删，直到确认不需要回滚。
+- **收藏品/品类**：首页「角色 / 奇物」双页签；页面级唯一「新建」；建立弹窗品类页签 + 自定义品类；品类预设类别/清单；词条类型分组；搜索当前页签 / 全部搜 + 品类标签；报告抬头带品类。
+- **两级容器**：父容器可展开、子容器编号 `1.1.1`；同类别所有父/子标题唯一；自动关联跳过子范围；报告父节先备注、再直属元素、再子节；删父级联子、元素回原有未归档；无子容器报告保持旧格式。
+- **P1 集成**：画布词条卡类型标签改用品类 catalog（场景/物品类型不再空白）；词条选择器传入当前收藏品 `kindId`，新建词条默认落到对应品类组；设置页改名/删除 termKind 后画布不崩。
+- **旧版限制**：1.0.3 无法被本代码强制拒绝 v3 数据；实测旧版打开 v3 只看到 0 个收藏品，不会损坏 `收藏品/`，但不能编辑/回滚，必须按上述步骤切回备份。07 美术文档 §7.7 仍写“不允许嵌套”，本轮不改美术文档，视觉按最小区分实现。
+- **AI 未测项**：真实服务接口仍需要用户 key/网络，未测；AI 离线 mock 覆盖角色与场景候选类型。
 

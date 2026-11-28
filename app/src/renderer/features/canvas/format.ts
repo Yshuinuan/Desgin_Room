@@ -2,14 +2,12 @@
 
 import {
   ELEMENT_TYPE_LABELS,
-  TERM_KIND_LABELS,
   TEXT_COLOR_LABELS,
   TEXT_SIZE_LABELS,
 } from '../../../shared/constants';
 import type {
   CanvasElement,
   ElementType,
-  TermKind,
   TermWithStats,
   TextColor,
   TextSize,
@@ -42,10 +40,6 @@ export function textSizeLabel(size: TextSize): string {
 
 export function textColorLabel(color: TextColor): string {
   return TEXT_COLOR_LABELS[color];
-}
-
-export function termKindLabel(kind: TermKind): string {
-  return TERM_KIND_LABELS[kind];
 }
 
 function shorten(value: string, max = 24): string {
