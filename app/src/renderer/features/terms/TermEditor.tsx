@@ -17,7 +17,7 @@ import {
 import { AlertTriangle, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 
 import type { TermReferencesResult } from '../../../shared/ipc';
-import type { TermWithStats } from '../../../shared/types';
+import type { Term, TermWithStats } from '../../../shared/types';
 import {
   confirm,
   termActions,
@@ -61,6 +61,8 @@ export interface TermEditorProps {
   term: TermWithStats | null;
   onCreated(termId: string): void;
   onDeleted(termId: string): void;
+  /** 仅 P3d TermsPage 使用：词条改名后刷新图库归属（不影响 P1 选择器）。 */
+  onRenamed?(term: Term): void;
 }
 
 type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -80,7 +82,7 @@ const IDLE_REFERENCES: ReferenceView = {
 };
 
 export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function TermEditor(
-  { term, onCreated, onDeleted },
+  { term, onCreated, onDeleted, onRenamed },
   ref,
 ) {
   const terms = useTerms();
@@ -217,6 +219,9 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
         const nextSignature = termToDraftSignature(result.data.term);
         savedSignatureRef.current = nextSignature;
         setSavedSignature(nextSignature);
+        if (result.data.term.name !== currentTerm.name) {
+          onRenamed?.(result.data.term);
+        }
         const stillDirty = draftSignature(draftRef.current) !== nextSignature;
         if (stillDirty) {
           setStatus('dirty');
@@ -238,7 +243,7 @@ export const TermEditor = forwardRef<TermEditorHandle, TermEditorProps>(function
     saveChainRef.current = saveChainRef.current.then(run, run);
     await saveChainRef.current;
     return outcome;
-  }, [applySaveFailure, clearTimer]);
+  }, [applySaveFailure, clearTimer, onRenamed]);
 
   const flushRef = useRef(flush);
   flushRef.current = flush;

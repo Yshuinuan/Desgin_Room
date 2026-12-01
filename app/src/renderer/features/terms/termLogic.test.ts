@@ -481,6 +481,29 @@ describe('别名 / 要点 / 草稿保存规则（R4）', () => {
     expect(draftIsDirty(same, term)).toBe(true);
   });
 
+  it('词条编辑保留参考图 addedAt（P3d/P0d）', () => {
+    const term: Term = {
+      id: 't-added',
+      name: '袴',
+      aliases: [],
+      kind: 'other',
+      summary: '',
+      points: [],
+      images: [
+        {
+          fileName: 'a.png',
+          originalName: 'a.png',
+          addedAt: '2026-12-01T12:00:00.000Z',
+        },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const draft = termToDraft(term);
+    expect(draft.images[0].addedAt).toBe('2026-12-01T12:00:00.000Z');
+    expect(draftToInput(draft).images?.[0].addedAt).toBe('2026-12-01T12:00:00.000Z');
+  });
+
   it('新建草稿：空白草稿可静默丢弃，有任何内容都不静默丢', () => {
     expect(createDraftHasContent(emptyDraft())).toBe(false);
     expect(createDraftHasContent({ ...emptyDraft(), name: '  ' })).toBe(false);

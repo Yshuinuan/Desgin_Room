@@ -20,9 +20,15 @@ import {
 } from '../../stores';
 import { Button, Checkbox, EmptyState, IconButton, Input, Select, Tag } from '../../ui';
 import { TermEditor, type TermEditorFlushResult, type TermEditorHandle } from './TermEditor';
+import { TermGallery } from './TermGallery';
 import { useDebouncedValue, useWindowFocus } from './useTermHooks';
 import { useTermKindCatalog } from './useTermKindCatalog';
 import { useTermReferenceScan } from './useTermReferenceScan';
+import {
+  TERMS_VIEW_STORAGE_KEY,
+  parseTermsView,
+  type TermsView,
+} from './galleryModel';
 import {
   TERM_SORT_OPTIONS,
   buildTermKindCatalog,
@@ -55,6 +61,14 @@ export function TermsPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<TermsView>(() => {
+    try {
+      return parseTermsView(window.localStorage.getItem(TERMS_VIEW_STORAGE_KEY));
+    } catch {
+      return 'list';
+    }
+  });
+  const [galleryRefreshToken, setGalleryRefreshToken] = useState(0);
   const [queryInput, setQueryInput] = useState('');
   const debouncedQuery = useDebouncedValue(queryInput, SEARCH_DEBOUNCE_MS);
   const [kindFilter, setKindFilter] = useState<TermKindFilter>({ scope: 'all' });
@@ -79,6 +93,14 @@ export function TermsPage() {
   useEffect(() => {
     if (status === 'idle') void termActions.load();
   }, [status]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TERMS_VIEW_STORAGE_KEY, view);
+    } catch {
+      /* localStorage 不可用时只保留当前会话 */
+    }
+  }, [view]);
 
   // 窗口重新聚焦：刷新词条与引用数（R13；不在每次渲染做）。
   useWindowFocus(() => {
@@ -192,6 +214,7 @@ export function TermsPage() {
     setCreating(false);
     setSelectedId(termId);
     setSearchParams({ term: termId }, { replace: true });
+    setGalleryRefreshToken((value) => value + 1);
     void scan.refresh();
   };
 
@@ -199,7 +222,12 @@ export function TermsPage() {
     if (selectedId === termId) setSelectedId(null);
     setCreating(false);
     setSearchParams({}, { replace: true });
+    setGalleryRefreshToken((value) => value + 1);
     void scan.refresh();
+  };
+
+  const handleRenamed = (): void => {
+    setGalleryRefreshToken((value) => value + 1);
   };
 
   const clearFilters = (): void => {
@@ -224,84 +252,108 @@ export function TermsPage() {
             跨收藏品复用的概念资产。名称全局唯一；画布上的词条卡只存 id，改名后自动跟随。
           </p>
         </div>
-        <div className="qws-terms__stats" aria-live="polite">
-          共 {terms.length} 个词条 · 空词条 {emptyCount}
+        <div className="qws-terms__header-side">
+          <div className="qws-terms__view-switch" role="tablist" aria-label="词条库视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'list'}
+              className={view === 'list' ? 'is-active' : undefined}
+              onClick={() => setView('list')}
+            >
+              列表
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'gallery'}
+              className={view === 'gallery' ? 'is-active' : undefined}
+              onClick={() => setView('gallery')}
+            >
+              图片
+            </button>
+          </div>
+          <div className="qws-terms__stats" aria-live="polite">
+            共 {terms.length} 个词条 · 空词条 {emptyCount}
+          </div>
         </div>
       </header>
 
-      <div className="qws-terms__toolbar">
-        <div className="qws-terms__search">
-          <Search size={14} aria-hidden="true" className="qws-terms__search-icon" />
-          <Input
-            value={queryInput}
-            placeholder="搜索名称、别名、一句话、要点"
-            aria-label="搜索词条"
-            onChange={(event) => setQueryInput(event.target.value)}
-          />
-          {queryInput && (
-            <IconButton
-              className="qws-terms__search-clear"
-              size="sm"
-              label="清空搜索"
-              onClick={() => setQueryInput('')}
-            >
-              <X size={13} />
-            </IconButton>
-          )}
-        </div>
+      {view === 'list' && (
+        <div className="qws-terms__toolbar">
+          <div className="qws-terms__search">
+            <Search size={14} aria-hidden="true" className="qws-terms__search-icon" />
+            <Input
+              value={queryInput}
+              placeholder="搜索名称、别名、一句话、要点"
+              aria-label="搜索词条"
+              onChange={(event) => setQueryInput(event.target.value)}
+            />
+            {queryInput && (
+              <IconButton
+                className="qws-terms__search-clear"
+                size="sm"
+                label="清空搜索"
+                onClick={() => setQueryInput('')}
+              >
+                <X size={13} />
+              </IconButton>
+            )}
+          </div>
 
-        <div className="qws-terms__filters" role="group" aria-label="按类型筛选">
-          <label className="qws-terms__kind-filter">
-            <span>类型</span>
-            <Select
-              value={termKindFilterToValue(kindFilter)}
-              aria-label="按类型筛选"
-              onChange={(event) =>
-                setKindFilter(termKindFilterFromValue(event.target.value))
-              }
-            >
-              <option value="all">全部类型</option>
-              {catalog.groups.map((group) => (
-                <optgroup key={group.id} label={group.name}>
-                  <option
-                    value={termKindFilterToValue({ scope: 'group', groupId: group.id })}
-                  >
-                    {group.name}（全部）
-                  </option>
-                  {group.options.map((option) => (
+          <div className="qws-terms__filters" role="group" aria-label="按类型筛选">
+            <label className="qws-terms__kind-filter">
+              <span>类型</span>
+              <Select
+                value={termKindFilterToValue(kindFilter)}
+                aria-label="按类型筛选"
+                onChange={(event) =>
+                  setKindFilter(termKindFilterFromValue(event.target.value))
+                }
+              >
+                <option value="all">全部类型</option>
+                {catalog.groups.map((group) => (
+                  <optgroup key={group.id} label={group.name}>
                     <option
-                      key={option.id}
-                      value={termKindFilterToValue({ scope: 'kind', kindId: option.id })}
+                      value={termKindFilterToValue({ scope: 'group', groupId: group.id })}
                     >
-                      {option.label}
+                      {group.name}（全部）
                     </option>
-                  ))}
-                </optgroup>
-              ))}
-            </Select>
-          </label>
-          <div className="qws-terms__filter-spacer" />
-          <Checkbox
-            checked={emptyOnly}
-            onChange={setEmptyOnly}
-            label={`只看空词条（${emptyCount}）`}
-          />
-          <label className="qws-terms__sort">
-            <span>排序</span>
-            <Select
-              value={sort}
-              aria-label="排序方式"
-              onChange={(event) => setSort(event.target.value as TermSortMode)}
-            >
-              {TERM_SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </label>
+                    {group.options.map((option) => (
+                      <option
+                        key={option.id}
+                        value={termKindFilterToValue({ scope: 'kind', kindId: option.id })}
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
+            </label>
+            <div className="qws-terms__filter-spacer" />
+            <Checkbox
+              checked={emptyOnly}
+              onChange={setEmptyOnly}
+              label={`只看空词条（${emptyCount}）`}
+            />
+            <label className="qws-terms__sort">
+              <span>排序</span>
+              <Select
+                value={sort}
+                aria-label="排序方式"
+                onChange={(event) => setSort(event.target.value as TermSortMode)}
+              >
+                {TERM_SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
         </div>
-      </div>
+      )}
 
       {kindData.status === 'error' && (
         <div className="qws-terms__warning" role="status">
@@ -316,13 +368,13 @@ export function TermsPage() {
         </div>
       )}
 
-      {emptyOnly && (
+      {view === 'list' && emptyOnly && (
         <div className="qws-terms__empty-note">
           只看空词条（{emptyCount} 个）：没有一句话、也没有要点。别名、类型、参考图不算内容。
         </div>
       )}
 
-      {scan.status === 'error' && (
+      {view === 'list' && scan.status === 'error' && (
         <div className="qws-terms__warning" role="status">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>{scan.error}；卡片仍显示主进程统计的引用数，可能偏低。</span>
@@ -342,8 +394,11 @@ export function TermsPage() {
         </div>
       )}
 
-      <div className="qws-terms__body">
-        <section className="qws-terms__list-pane" aria-label="词条列表">
+      <div
+        className={`qws-terms__body${view === 'gallery' ? ' qws-terms__body--gallery' : ''}`}
+      >
+        {view === 'list' && (
+          <section className="qws-terms__list-pane" aria-label="词条列表">
           <div className="qws-terms__list-head">
             <Button variant="primary" size="sm" onClick={() => void openCreate()}>
               <Plus size={14} aria-hidden="true" />
@@ -437,6 +492,13 @@ export function TermsPage() {
             )}
           </div>
         </section>
+        )}
+
+        <TermGallery
+          active={view === 'gallery'}
+          refreshToken={galleryRefreshToken}
+          onSelectTerm={(termId) => void selectTermById(termId)}
+        />
 
         <section className="qws-terms__detail" aria-label="词条详情">
           {creating ? (
@@ -446,6 +508,7 @@ export function TermsPage() {
               term={null}
               onCreated={handleCreated}
               onDeleted={handleDeleted}
+              onRenamed={handleRenamed}
             />
           ) : selectedTerm ? (
             <TermEditor
@@ -454,12 +517,13 @@ export function TermsPage() {
               term={selectedTerm}
               onCreated={handleCreated}
               onDeleted={handleDeleted}
+              onRenamed={handleRenamed}
             />
           ) : (
             <div className="qws-terms__guide">
               <EmptyState
                 title="选择一个词条"
-                description="从左侧列表选择词条查看详情；也可以新建一个，稍后补内容。"
+                description="从词条列表或图片归属选择词条查看详情；也可以新建一个，稍后补内容。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => void openCreate()}>
                     <Plus size={14} aria-hidden="true" />
