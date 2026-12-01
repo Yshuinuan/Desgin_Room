@@ -1,7 +1,7 @@
 {
-  "startedAt": "2026-11-28T22:08:51.442Z",
-  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-installed-200",
-  "characterId": "lb6040b8lsdu",
+  "startedAt": "2026-12-01T14:08:43.357Z",
+  "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-installed-210",
+  "characterId": "bdb1d94rz2yd",
   "steps": [
     {
       "name": "home",
@@ -9,7 +9,7 @@
       "actualHash": "#/",
       "saveState": null,
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-home.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-home.png"
     },
     {
       "name": "terms",
@@ -17,31 +17,31 @@
       "actualHash": "#/terms",
       "saveState": null,
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-terms.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-terms.png"
     },
     {
       "name": "workspace-canvas",
-      "requested": "#/character/lb6040b8lsdu/workspace",
-      "actualHash": "#/character/lb6040b8lsdu/workspace",
+      "requested": "#/character/bdb1d94rz2yd/workspace",
+      "actualHash": "#/character/bdb1d94rz2yd/workspace",
       "saveState": "saved",
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-workspace-canvas.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-workspace-canvas.png"
     },
     {
       "name": "workspace-partition",
-      "requested": "#/character/lb6040b8lsdu/workspace?mode=partition&focus=abc&category=cat1&container=con1",
-      "actualHash": "#/character/lb6040b8lsdu/workspace?mode=partition&focus=abc&category=cat1&container=con1",
+      "requested": "#/character/bdb1d94rz2yd/workspace?mode=partition&focus=abc&category=cat1&container=con1",
+      "actualHash": "#/character/bdb1d94rz2yd/workspace?mode=partition&focus=abc&category=cat1&container=con1",
       "saveState": "saved",
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-workspace-partition.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-workspace-partition.png"
     },
     {
       "name": "report",
-      "requested": "#/character/lb6040b8lsdu/report",
-      "actualHash": "#/character/lb6040b8lsdu/report",
+      "requested": "#/character/bdb1d94rz2yd/report",
+      "actualHash": "#/character/bdb1d94rz2yd/report",
       "saveState": "saved",
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-report.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-report.png"
     },
     {
       "name": "unknown-route",
@@ -49,10 +49,10 @@
       "actualHash": "#/",
       "saveState": null,
       "errors": [],
-      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-200\\smoke-unknown-route.png"
+      "screenshot": "E:\\创作项目\\奇物收藏室计划\\.p6\\smoke-installed-210\\smoke-unknown-route.png"
     }
   ],
   "console": [],
-  "bodyText": "奇物收藏室\n首页\n词条库\n选择收藏品\n搜索\n奇物收藏室\n\n共 1 个角色 · 1 个没拆完 · 0 个有未归档\n\n新建\n角色\n1\n奇物\n0\n全部\n没拆完\n有未归档\n按标签\n标签\n全部标签\n排序\n最近编辑\n名字\n进度从低到高\n冒\n当前打开\n未归档 0\n冒烟测试角色\n自检\n服装 1 套 · 动作 1 个\n进度 0%\n刚刚",
-  "finishedAt": "2026-11-28T22:08:57.771Z"
+  "bodyText": "奇物收藏室\n首页\n词条库\n选择收藏品\n搜索\n奇物收藏室\n\n共 1 个角色 · 1 个没拆完 · 0 个有未归档\n\n新建\n角色\n1\n奇物\n0\n全部\n没拆完\n有未归档\n按标签\n标签\n全部标签\n排序\n最近编辑\n名字\n进度从低到高\n安\n当前打开\n未归档 0\n安装验证角色\n原创\n服装 1 套 · 动作 1 个\n进度 0%\n刚刚",
+  "finishedAt": "2026-12-01T14:08:49.759Z"
 }

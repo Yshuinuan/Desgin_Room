@@ -398,10 +398,6 @@ export function TermGallery({ active, refreshToken = 0, onSelectTerm }: TermGall
   );
 
   useEffect(() => {
-    setPage(0);
-  }, [termFilter, fileNameQuery, sort]);
-
-  useEffect(() => {
     if (page !== pageData.page) setPage(pageData.page);
   }, [page, pageData.page]);
 
@@ -657,7 +653,10 @@ export function TermGallery({ active, refreshToken = 0, onSelectTerm }: TermGall
           filter={termFilter}
           orphanCount={orphanCount}
           kindData={kindData}
-          onChange={setTermFilter}
+          onChange={(next) => {
+            setPage(0);
+            setTermFilter(next);
+          }}
         />
         <div className="qws-gallery__file-search">
           <Search size={14} aria-hidden="true" />
@@ -665,7 +664,10 @@ export function TermGallery({ active, refreshToken = 0, onSelectTerm }: TermGall
             value={fileNameQuery}
             placeholder="搜索原文件名"
             aria-label="搜索图片文件名"
-            onChange={(event) => setFileNameQuery(event.target.value)}
+            onChange={(event) => {
+              setPage(0);
+              setFileNameQuery(event.target.value);
+            }}
           />
         </div>
         <label className="qws-gallery__sort">
@@ -673,7 +675,10 @@ export function TermGallery({ active, refreshToken = 0, onSelectTerm }: TermGall
           <Select
             value={sort}
             aria-label="图库排序"
-            onChange={(event) => setSort(event.target.value as GallerySortMode)}
+            onChange={(event) => {
+              setPage(0);
+              setSort(event.target.value as GallerySortMode);
+            }}
           >
             <option value="recent">最近添加</option>
             <option value="name">文件名</option>

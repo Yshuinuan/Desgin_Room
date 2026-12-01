@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-28T22:06:13.531Z",
+  "startedAt": "2026-12-01T14:06:53.277Z",
   "dataRoot": "E:\\创作项目\\奇物收藏室计划\\.p6\\data-ime-e2e",
   "passed": 13,
   "failed": 0,
@@ -22,7 +22,7 @@
       "name": "3 顶栏收藏品切换器",
       "status": "pass",
       "detail": {
-        "switchedTo": "0bs3gaxunwen"
+        "switchedTo": "mv4pj9bh1kr8"
       }
     },
     {

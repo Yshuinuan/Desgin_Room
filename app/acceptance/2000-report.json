@@ -1,0 +1,59 @@
+{
+  "startedAt": "2026-12-01T14:04:10.796Z",
+  "importMs": 18503,
+  "assignMs": 96,
+  "passed": 2,
+  "failed": 0,
+  "results": [
+    {
+      "name": "2000 张：34 页、每页 ≤60、末页 20、首屏/翻页耗时",
+      "status": "pass",
+      "detail": {
+        "importMs": 18503,
+        "assignMs": 96,
+        "firstMs": 2171,
+        "nextMs": 531,
+        "lastMs": 4843,
+        "firstCards": 60,
+        "lastCards": 20,
+        "firstThumbs": 6,
+        "lastThumbs": 204,
+        "page": "上一页\n第 34 / 34 页\n下一页"
+      }
+    },
+    {
+      "name": "500 张筛选：9 页、每页 ≤60、排序/筛选回第 1 页、滚动可用",
+      "status": "pass",
+      "detail": {
+        "filtered": {
+          "cards": 60,
+          "pager": "上一页\n第 1 / 9 页\n下一页",
+          "count": "共 2000 张 · 待归类 0",
+          "thumbs": 6,
+          "thumbSrc": true,
+          "originalImages": 0
+        },
+        "page2": {
+          "cards": 60,
+          "pager": "上一页\n第 2 / 9 页\n下一页",
+          "count": "共 2000 张 · 待归类 0",
+          "thumbs": 6,
+          "thumbSrc": true,
+          "originalImages": 0
+        },
+        "sorted": {
+          "cards": 60,
+          "pager": "上一页\n第 1 / 9 页\n下一页",
+          "count": "共 2000 张 · 待归类 0",
+          "thumbs": 6,
+          "thumbSrc": true,
+          "originalImages": 0
+        },
+        "scroll": {
+          "top": 4434,
+          "height": 4897
+        }
+      }
+    }
+  ]
+}

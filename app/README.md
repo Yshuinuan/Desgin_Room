@@ -1,7 +1,7 @@
 # 奇物收藏室 · app
 
 本地单人使用的二次元角色拆解工作台（Electron + React + TypeScript + Vite + electron-builder）。
-本目录是 v2.0.0 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单（含两级容器）、词条库、首页与检索、收藏品/品类、设置页、AI 识图、报告与导出，以及 Windows 安装包。
+本目录是 v2.1.0 的完整交付物：壳、主进程 / 预加载、数据模型与规则、路由、store、UI 基元、画布、划分与清单（含两级容器）、词条库与图片图库、首页与检索、收藏品/品类、设置页、AI 识图、报告与导出，以及 Windows 安装包。
 
 - 默认离线；AI 识图默认关闭。在顶栏「设置」中启用并配置服务后，画布选中一张图片并主动点「识别标签」时，应用才会向配置的服务发送该图片。
 - 数据是纯文件目录，拷走整个根目录即完整备份；API key 明文保存在数据目录的 `设置.json`，分享/备份时注意保护。
@@ -35,9 +35,9 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 
 ### 安装包
 
-- 安装包：`app/release/奇物收藏室-Setup-2.0.0.exe`（NSIS，非一键安装，可改安装目录）。
+- 安装包：`app/release/奇物收藏室-Setup-2.1.0.exe`（NSIS，非一键安装，可改安装目录）。
 - 免安装目录：`app/release/win-unpacked/奇物收藏室.exe`，整个目录拷走即可运行。
-- 应用名「奇物收藏室」，版本 `2.0.0`，appId `com.qiwu.collectionroom`，数据 schema `3`。
+- 应用名「奇物收藏室」，版本 `2.1.0`，appId `com.qiwu.collectionroom`，数据 schema `3`（08 只加可选 `addedAt`，不升 schema）。
 - 安装包**未做代码签名**，Windows SmartScreen 会提示「未知发布者」，属预期；点「更多信息 → 仍要运行」即可。
 - 安装 / 卸载只动程序目录与快捷方式，**不会删除** `文档\奇物收藏室` 或 `QWS_DATA_ROOT` 指向的用户数据。
 - 图标为占位几何图（`build/icon.ico`），后续美术替换时保持文件名即可。
@@ -81,6 +81,8 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
   词条/
     袴-sterm001.json                ← <可读名>-<id8>.json
     图片/                           ← 词条参考图（唯一文件，可被多个词条引用）
+      缩略图/                       ← 图库缓存（<原文件名>.jpg；可重建，不进词条数据）
+      原始名.json                   ← 图库「入库文件名 → 原始文件名」sidecar（随整库备份）
   品类.json                         ← 五个内置品类 + 自定义品类配置
   模板/                             ← 旧 1.0.3 模板（只读备份；v3 不再作为数据源）
   导出/
@@ -88,6 +90,7 @@ npm run dev        # 编译主进程 → 起 Vite → 打开 Electron 窗口
 ```
 
 - 首次启动自动创建以上目录、`设置.json`、`品类.json`；已有文件不覆盖。
+- **备份**：整库备份请连同 `词条/图片/`（含 `缩略图/` 与 `原始名.json`）一起复制；只备份词条 JSON 会丢原图与原名。
 - **旧 1.0.3 数据首次启动 2.0.0**：自动把 `角色/` 复制为 `收藏品/`、`角色.json` → `收藏品.json`、类别补 `kindId`、容器补 `parentId`，成功后把旧目录改名为 `角色-v1备份/`；失败停止写入、旧数据不删，可修复后重跑。旧模板合并进 character 预设，文件保留。
 - 回滚：退出应用，把 `角色-v1备份/` 改回 `角色/`、移走 `收藏品/`，用 1.0.3 打开。详见 §14。
 - 数据目录不可写时：弹可读错误、`AppInfo.writable=false`、所有写操作返回 `DATA_ROOT_UNAVAILABLE`，不会静默丢数据。
@@ -189,7 +192,7 @@ P1–P5 只改各自的 `features/<模块>` 目录。缺字段 / API 先报总�
 | `arrow` | 公共 + `start: {x,y}`、`end: {x,y}`、`label`、`startElementId: string \| null`、`endElementId: string \| null`、`strokeWidth?`（1–6，默认 2.5）、`colorIndex?`（0–7，默认 4） |
 | `termCard` | 公共 + `termId` |
 
-`词条/<名>-<id8>.json`（`Term`）：`id`、`name`、`aliases: string[]`、`kind: string`（v3；旧六值保留，新增品类命名空间如 `scene.structure`）、`summary`、`points: string[]`、`images: [{ fileName, originalName }]`、`createdAt`、`updatedAt`。
+`词条/<名>-<id8>.json`（`Term`）：`id`、`name`、`aliases: string[]`、`kind: string`（v3；旧六值保留，新增品类命名空间如 `scene.structure`）、`summary`、`points: string[]`、`images: [{ fileName, originalName, addedAt? }]`、`createdAt`、`updatedAt`。`addedAt` 是 08 新增的可选入库时间；旧数据缺失时图库按文件 mtime 排序，编辑词条不会丢已有值。
 
 `品类.json`（`KindsConfig`）：`version`、`kinds: KindConfig[]`；每个 `KindConfig` 含 `id`、`name`、`structure`（`strict | loose`）、`builtIn`、`categoryPresets`、`termKinds`、`aiPrompt`、`promptVersion`。内置五类：角色 / 场景 / 物品 / 载具 / 建筑；自定义品类的 `kindId` 建后锁死，只可改显示名和配置。
 
@@ -233,6 +236,10 @@ window.qws.terms.save({ id?, name, aliases?, kind?, summary?, points?, images? }
 window.qws.terms.remove(termId): Promise<ApiResult<null>>                      // 有引用返回 IN_USE
 window.qws.terms.references(termId): Promise<ApiResult<{ count, references }>>
 window.qws.terms.importImage(payload): Promise<ApiResult<ImportedImage>>
+window.qws.terms.imageLibrary(): Promise<ApiResult<{ images: ImageLibraryItem[]; orphanCount: number }>>
+window.qws.terms.assignImages({ fileNames, termIds, originalNames? }): Promise<ApiResult<AssignImagesResult>>
+window.qws.terms.removeImage({ termId, fileName }): Promise<ApiResult<RemoveImageResult>>
+window.qws.terms.deleteImages({ fileNames }): Promise<ApiResult<DeleteImagesResult>>
 
 window.qws.templates.getAll(): Promise<ApiResult<ChecklistTemplate[]>>
 window.qws.templates.save(template): Promise<ApiResult<ChecklistTemplate>>
@@ -353,7 +360,7 @@ measureImageSize(bytes, mime)
 | 路由 / store / UI | `src/renderer/{app,stores,ui,styles}`、`features/workspace` | 顶栏、模式、选择、视口、撤销、浮层、状态条、错误边界 |
 | 画布 | `features/canvas` | 图片 / 文本 / 箭头 / 词条卡、吸附、缩放平移、复制粘贴、层级、撤销 |
 | 划分与清单 | `features/partition` | 类别、容器（矩形 / 多边形）、关联、未归档、顺序、清单、模板 |
-| 词条库 | `features/terms` | 增删改查、类型 / 空词条筛选、引用统计、参考图、选择器 / 详情 |
+| 词条库 | `features/terms` | 列表 / 图片视图、类型 / 空词条筛选、引用统计、参考图、待归类、批量归类、图库大图 / 删除、选择器 / 详情 |
 | 首页与检索 | `features/{home,search}` | 角色墙、排序筛选、新建 / 编辑 / 删除、全局搜索、失败目录卡片 |
 | 报告与导出 | `features/report` | 现算报告、章 / 节排序、预览、复制与导出 Markdown、缺图占位 |
 | 设置页 | `features/settings` | AI 识图表单、key 留空 / 清除、保存 / 回显、非法地址提示 |
@@ -373,6 +380,7 @@ measureImageSize(bytes, mime)
 - **词条**：名称 NFKC + 去首尾空格 + 忽略大小写后全局唯一；改名只改名称字段（卡片按 id 跟随）；
   删除前扫描全部角色，有引用拒绝并返回 `{ count, references }`；只删除不再被任何词条引用的参考图。
 - **引用计数**：按画布上的词条卡数量计；`references` 按容器位置展开（一张卡在两个容器里给两行）。
+- **图库**：`词条/图片/` 是共享池；归属现算「扫全库词条 images」，待归类 = 池中不被任何词条引用的文件；每页 60、只渲染当前页，缩略图 IntersectionObserver 懒加载 + 并发 5；缩略图缓存 `词条/图片/缩略图/` 可重建，不进词条 JSON。删除原图会清引用、原图、缩略图和 sidecar；**删除不可撤销**，确认框写引用数。`原始名.json` 记录「入库名→原名」，随整库备份；旧孤儿无 sidecar 时只能显示入库名。
 - **进度**：类别进度 = 已勾 ÷ 总数，向下取整；总进度 = 启用且有清单项的类别百分比算术平均，再向下取整（A1）。
 - **报告排序**：`y` 升序，纵向差 ≤ 32 画布单位视为同一行，再按 `x` 升序（A8）。
 - **右栏折叠**：`WorkspacePage` 本地状态 + `localStorage['qws.inspector.collapsed']`；折叠为 36px rail，展开 320px；折叠时不挂载检查器，画布 flex 自动变宽，不写角色数据、不进撤销栈。
@@ -413,6 +421,10 @@ measureImageSize(bytes, mime)
 - `renderer/features/home/homeModel.test.ts`：排序筛选、封面回退、表单转换、删除影响、时间文案。
 - `renderer/features/search/searchModel.test.ts`、`searchCache.test.ts`：分组命中、路径、路由、缓存、失败降级。
 - `renderer/features/terms/termLogic.test.ts`：名称归一、空词条、排序、草稿转换。
+- `main/storage/termGallery.test.ts`：addedAt 回退/保留、图库磁盘∪引用、孤儿/missing、webp/gif 缩略图回退、归类/移除/删除、2000 文件扫描。
+- `main/storage/termImageNames.test.ts`：`原始名.json` sidecar 读写、批量缺省补、损坏回退、删除清理。
+- `main/storage/thumbnails.test.ts`：缩略图生成/命中/失败回退、并发限制、删除。
+- `renderer/features/terms/galleryModel.test.ts`、`thumbnailScheduler.test.ts`：筛选/排序/分页/选择/删除文案/导入分流/去重、缩略图并发 5。
 - `renderer/features/settings/settingsModel.test.ts`：AI 表单默认值、key 留空 / 清除、maxTokens 回退、保存入参不含 hasKey。
 - `renderer/features/report/reportModel.test.ts`、`reportMarkdown.test.ts`、`reportOrder.test.ts`：章 / 节结构、元素排序、四态箭头、词条、未归档、Markdown、缺图、拖拽写回、AI 来源标记、品类抬头、两级小节编号 `1.1.1`。
 - `preload/channels.test.ts`：preload 内联通道名与 `shared/constants.ts` 对账。
@@ -443,7 +455,7 @@ npm run dev
 ## 9. 已知限制
 
 1. **视觉后置**：仅中性浅色一套 token，未实现 03 的双主题、深色画布、切角皮肤、发光与装饰动效；等美术文档补齐后单开「视觉收口」。
-2. **安装包未签名**：`奇物收藏室-Setup-2.0.0.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
+2. **安装包未签名**：`奇物收藏室-Setup-2.1.0.exe` 没有代码签名，SmartScreen 会提示「未知发布者」；不做自动更新、不联网。
 3. **开发模式有 Electron 安全警告**：dev 不注入 CSP（否则 Vite HMR / React Refresh 的内联脚本会被拦），
    控制台会出现一条 `Electron Security Warning (Insecure Content-Security-Policy)`；生产构建由 `vite.config.mts` 注入 CSP，无此警告。
 4. **坏角色目录只读展示**：某个角色 JSON 损坏时 `characters.list` 仍跳过该目录以保证首页可用，首页用「读取失败」卡片显示目录名 / 路径 / 错误，可 `打开所在目录`；应用不会自动修复、不会覆盖原文件。修好文件后点「重试」。
@@ -462,15 +474,19 @@ npm run dev
 16. **右栏折叠状态是 UI 记忆**：存在本机 `localStorage`（`qws.inspector.collapsed`），不写入角色数据；换机器 / 清缓存后恢复展开。
 17. **旧 1.0.3 不识别 v3**：无法由新代码强制让旧版拒绝；实测旧版打开 v3 显示 0 个收藏品且不损坏数据，但不能编辑/回滚，必须按 §14 手动切回备份。
 18. **07 美术文档未同步**：`03-美术与UI设计.md` §7.7 仍写“不允许嵌套”；代码已实现两级容器，视觉按最小区分（同色 + 编号/缩进）处理，等美术文档更新。
+19. **图库删除不可撤销**：删图会从所有引用词条移除并永久删除原图/缩略图/sidecar，只靠整库备份兜底；确认框已写引用数与不可恢复。
+20. **旧孤儿原名不可恢复**：P0e 之前导入、没有 `原始名.json` 条目的孤儿图只能显示入库文件名；新导入与已有引用仍用 sidecar / 词条 originalName。
+21. **缩略图格式回退**：缩略图用 Electron `nativeImage`，仅 PNG/JPG/JPEG 生成缓存；WebP/GIF 直接回退原图，原图也解码失败则显示破图占位；不新增 sharp。
+22. **图库不做实时推送**：在别处删词条/改归属，图库切回或刷新后更新；2000 张结果依赖本机硬件，见 `ACCEPTANCE.md` 实测耗时。
 
 ---
 
 ## 10. 版本与提交
 
-- 当前版本：`2.0.0`（`package.json` / 安装包 / `AppInfo.appVersion` 一致；数据 schemaVersion = 3）。
+- 当前版本：`2.1.0`（`package.json` / 安装包 / `AppInfo.appVersion` 一致；数据 schemaVersion = 3）。
 - git 仓库在项目根；P0–P6 提交依次为 `P0:` … `P6:`；最终提交含本文件与 `ACCEPTANCE.md`。
 - 安装包与免安装目录在 `app/release/`，不入库；`node_modules/`、`dist/`、`dist-electron/`、`.qws-data/`、日志也不入库。
-- 安装包路径：`app/release/奇物收藏室-Setup-2.0.0.exe`；免安装：`app/release/win-unpacked/`。
+- 安装包路径：`app/release/奇物收藏室-Setup-2.1.0.exe`；免安装：`app/release/win-unpacked/`。
 
 ## 11. 1.0.1 修复（IME / 弹层焦点）
 
@@ -501,4 +517,15 @@ npm run dev
 - **P1 集成**：画布词条卡类型标签改用品类 catalog（场景/物品类型不再空白）；词条选择器传入当前收藏品 `kindId`，新建词条默认落到对应品类组；设置页改名/删除 termKind 后画布不崩。
 - **旧版限制**：1.0.3 无法被本代码强制拒绝 v3 数据；实测旧版打开 v3 只看到 0 个收藏品，不会损坏 `收藏品/`，但不能编辑/回滚，必须按上述步骤切回备份。07 美术文档 §7.7 仍写“不允许嵌套”，本轮不改美术文档，视觉按最小区分实现。
 - **AI 未测项**：真实服务接口仍需要用户 key/网络，未测；AI 离线 mock 覆盖角色与场景候选类型。
+
+## 15. 2.1.0 词条图库（08）
+
+- **视图**：词条库顶部「列表 / 图片」切换，默认列表；图片视图支持全部 / 待归类 / 按词条筛选、原文件名搜索、最近添加 / 文件名排序；筛选变化回第 1 页。
+- **卡片**：缩略图（点开大图）、原文件名、归属词条（最多 3 个 +N）；待归类卡标记「待归类」；多选框常显；缺图显示占位。
+- **导入**：单张拖入 / 添加图片 → 立即弹「归到词条」（可搜、多选、就地新建）；取消 → 留待归类；多张 → 全部待归类，不弹窗，toast 写 N 张。PNG/JPG/JPEG/WebP/GIF 支持，>20MB 提示仍入库，同内容去重。
+- **归类/移除/删除**：待归类多选批量归同一词条；大图/卡片可查看归属；从词条移除只断关联不删文件；删除会清所有引用 + 原图 + 缩略图 + sidecar，**不可撤销**，确认写引用数。
+- **缩略图**：`词条/图片/缩略图/<原文件名>.jpg`，长边 320 / JPEG 80；首次需要时懒生成，缓存可重建；失败回退原图，原图也失败显示破图占位。缩略图不写词条数据。
+- **原名持久化**：`词条/图片/原始名.json` 记录入库文件名→原始文件名；重启、批量归类、同图多词条仍显示原名；整库备份时请一并复制 `词条/图片/`。P0e 前的旧孤儿无 sidecar，原名不可恢复。
+- **性能实测**（本机 Windows 11 / i5-13500H / 15.7GB）：2000 张 34 页、首页 DOM 60 张、末页 20 张；首屏 2.17s、翻页 0.53s；首页缩略图缓存 6 张、翻 34 页后 204 张（不一次生成 2000）；500 张筛选 9 页、排序回第 1 页、滚动可用。导入 2000 张 18.5s（测试夹具，含 sidecar 写入）。
+- **未测项**：真实 WebP/GIF 缩略图解码回退只按单元测试和实现确认，未做真实大图格式样本；2000 张为主观“可用”以实测计数/耗时为准，不承诺所有硬件流畅。
 

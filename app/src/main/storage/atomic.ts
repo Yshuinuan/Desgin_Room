@@ -41,6 +41,24 @@ function createTmpPath(filePath: string): string {
   return `${filePath}.${suffix}.tmp`;
 }
 
+async function renameWithRetry(source: string, target: string): Promise<void> {
+  const retryCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await rename(source, target);
+      return;
+    } catch (error) {
+      lastError = error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code || !retryCodes.has(code) || attempt === 3) throw error;
+      // Windows 上杀毒/索引器偶尔短暂占用目标文件；重试原子替换，不改变写入语义。
+      await new Promise((resolve) => setTimeout(resolve, 30 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
 async function writeAtomic(
   filePath: string,
   data: string | Uint8Array,
@@ -58,7 +76,7 @@ async function writeAtomic(
     await handle.close();
     handle = null;
     if (hooks.beforeCommit) await hooks.beforeCommit(tmpPath);
-    await rename(tmpPath, filePath);
+    await renameWithRetry(tmpPath, filePath);
   } catch (error) {
     if (handle) {
       try {

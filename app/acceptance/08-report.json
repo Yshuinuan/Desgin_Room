@@ -1,0 +1,135 @@
+{
+  "startedAt": "2026-12-01T14:11:04.572Z",
+  "passed": 15,
+  "failed": 0,
+  "results": [
+    {
+      "name": "08-01 列表/图片切换，筛选不丢，默认列表/记忆",
+      "status": "pass",
+      "detail": {
+        "defaultView": "列表",
+        "listValue": "袴",
+        "galleryValue": "设定图"
+      }
+    },
+    {
+      "name": "08-02/03 图库显示全部参考图/归属；一图两词条 + 大图完整列表",
+      "status": "pass",
+      "detail": {
+        "cards": 4,
+        "refs": [
+          "褂\n从该词条移除",
+          "袴\n从该词条移除"
+        ]
+      }
+    },
+    {
+      "name": "08-04 单张拖入 → 立即归到词条 → 归属正确",
+      "status": "pass",
+      "detail": {
+        "before": 4,
+        "after": 5
+      }
+    },
+    {
+      "name": "08-05 单张取消 → 进入待归类、不丢",
+      "status": "pass",
+      "detail": {
+        "card": {
+          "name": "取消待归类.png",
+          "refs": [],
+          "pending": true,
+          "missing": false
+        }
+      }
+    },
+    {
+      "name": "08-06 拖入 5 张 → 不弹窗、待归类 N 张提示",
+      "status": "pass",
+      "detail": {
+        "before": 6,
+        "after": 11
+      }
+    },
+    {
+      "name": "08-07 待归类多选 5 张 → 批量归同一词条",
+      "status": "pass",
+      "detail": {
+        "assigned": 5
+      }
+    },
+    {
+      "name": "08-08 归类弹层新建词条 → 自动选中并归入",
+      "status": "pass",
+      "detail": {
+        "refs": [
+          "新词条-图库"
+        ]
+      }
+    },
+    {
+      "name": "08-09 删 2 引用图：确认写 2、两词条移除、文件/缩略图删除",
+      "status": "pass",
+      "detail": {
+        "confirmText": "删除图片\n这张图被 2 个词条引用，删除会一起移除；文件会被永久删除，不可恢复。\n取消\n删除"
+      }
+    },
+    {
+      "name": "08-10 从词条移除不删文件；无引用进待归类",
+      "status": "pass",
+      "detail": {
+        "card": {
+          "name": "设定图-背面.png",
+          "refs": [],
+          "pending": true,
+          "missing": false
+        }
+      }
+    },
+    {
+      "name": "08-11 同图两次去重：只一张卡、文件一份",
+      "status": "pass",
+      "detail": {
+        "before": 11,
+        "after": 11
+      }
+    },
+    {
+      "name": "08-P0e 原始名 sidecar：重启/移动/批量归类仍显示原名",
+      "status": "pass",
+      "detail": {
+        "sidecarKeys": 10,
+        "batchAfterRestart": true
+      }
+    },
+    {
+      "name": "08-12/13 重启待归类仍在（已在上一条验证）",
+      "status": "pass",
+      "detail": {
+        "persisted": true
+      }
+    },
+    {
+      "name": "08-2.0.0 数据直接可用（无 schema 迁移）",
+      "status": "pass",
+      "detail": {
+        "read": true
+      }
+    },
+    {
+      "name": "08-旧孤儿无 sidecar：显示入库文件名，无法恢复原名",
+      "status": "pass",
+      "detail": {
+        "displayedName": "旧孤儿-00000000.png",
+        "limitation": "无 sidecar，原名不可恢复"
+      }
+    },
+    {
+      "name": "08-14 空图库/筛选无结果纯文字空态",
+      "status": "pass",
+      "detail": {
+        "emptyText": "还没有图片。把图拖进来，或者从词条里加。"
+      }
+    }
+  ]
+}
