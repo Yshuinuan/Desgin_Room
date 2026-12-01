@@ -1,13 +1,20 @@
-﻿import path from 'node:path';
+import path from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { characterImageUrl, parseQwsUrl, termImageUrl } from '../../shared/urls';
+import {
+  characterImageUrl,
+  parseQwsUrl,
+  termImageUrl,
+  termThumbnailUrl,
+} from '../../shared/urls';
 import { createTempRoot, removeTempRoot } from '../../test-utils/tempRoot';
 import { CharacterRepository } from '../storage/characterRepo';
 import { ensureDataRoot } from '../storage/dataRoot';
 import { ImageStore } from '../storage/imageStore';
-import { resolveQwsFile } from './qwsProtocol';
+import { ThumbnailStore } from '../storage/thumbnails';
+import { resolveQwsFile, resolveTermThumbnailFile } from './qwsProtocol';
 
 let root: string;
 let characters: CharacterRepository;
@@ -25,7 +32,7 @@ afterEach(async () => {
 });
 
 describe('qws:// URL 解析', () => {
-  it('角色与词条两种形式', () => {
+  it('角色 / 词条 / 缩略图三种形式', () => {
     expect(parseQwsUrl('qws://character/abc/file.png')).toEqual({
       kind: 'character',
       characterId: 'abc',
@@ -33,6 +40,10 @@ describe('qws:// URL 解析', () => {
     });
     expect(parseQwsUrl(`qws://term/${encodeURIComponent('袴 参考.png')}`)).toEqual({
       kind: 'term',
+      fileName: '袴 参考.png',
+    });
+    expect(parseQwsUrl(`qws://term-thumb/${encodeURIComponent('袴 参考.png')}`)).toEqual({
+      kind: 'term-thumb',
       fileName: '袴 参考.png',
     });
   });
@@ -46,6 +57,11 @@ describe('qws:// URL 解析', () => {
     expect(parseQwsUrl('qws://character/abc/a/b.png')).toBeNull();
     expect(parseQwsUrl('qws://other/x.png')).toBeNull();
     expect(parseQwsUrl('qws://term/.hidden.png')).toBeNull();
+    expect(parseQwsUrl('qws://term-thumb/.hidden.png')).toBeNull();
+    expect(parseQwsUrl('qws://term-thumb/..%2F..%2F设置.json')).toBeNull();
+    expect(parseQwsUrl('qws://term-thumb/a/b.png')).toBeNull();
+    expect(parseQwsUrl('qws://term-thumb/C:%5Cevil.png')).toBeNull();
+    expect(parseQwsUrl('qws://term-thumb/a%3Ab.png')).toBeNull();
   });
 });
 
@@ -100,5 +116,41 @@ describe('resolveQwsFile', () => {
       ),
     ).toBeNull();
     expect(await resolveQwsFile(root, characters, 'qws://term/..%2F设置.json')).toBeNull();
+    expect(
+      await resolveQwsFile(root, characters, termThumbnailUrl('图.png')),
+    ).toBeNull();
+  });
+});
+
+describe('qws://term-thumb（08 §3.4、AC8）', () => {
+  it('只解析到 词条/图片/缩略图，且原图必须存在', async () => {
+    const imagesDir = path.join(root, '词条', '图片');
+    await mkdir(path.join(imagesDir, '缩略图'), { recursive: true });
+    await writeFile(path.join(imagesDir, '图.png'), 'original', 'utf8');
+    await writeFile(path.join(imagesDir, '缩略图', '图.png.jpg'), 'thumb', 'utf8');
+    // 缓存命中优先，不调用 encoder。
+    const store = new ThumbnailStore(root, async () => {
+      throw new Error('不应调用 encoder');
+    });
+
+    const resolved = await resolveTermThumbnailFile(root, termThumbnailUrl('图.png'), store);
+    expect(resolved).toBe(path.join(imagesDir, '缩略图', '图.png.jpg'));
+
+    expect(await resolveTermThumbnailFile(root, 'qws://term/图.png', store)).toBeNull();
+    expect(
+      await resolveTermThumbnailFile(root, 'qws://term-thumb/..%2F..%2F设置.json', store),
+    ).toBeNull();
+    expect(await resolveTermThumbnailFile(root, 'qws://other/x.png', store)).toBeNull();
+  });
+
+  it('原图缺失或生成失败时返回 null', async () => {
+    const imagesDir = path.join(root, '词条', '图片');
+    await mkdir(path.join(imagesDir, '缩略图'), { recursive: true });
+    await writeFile(path.join(imagesDir, '缩略图', '消失.png.jpg'), 'stale', 'utf8');
+    const store = new ThumbnailStore(root, async () => null);
+    expect(await resolveTermThumbnailFile(root, termThumbnailUrl('消失.png'), store)).toBeNull();
+
+    await writeFile(path.join(imagesDir, '坏图.png'), 'not-an-image', 'utf8');
+    expect(await resolveTermThumbnailFile(root, termThumbnailUrl('坏图.png'), store)).toBeNull();
   });
 });

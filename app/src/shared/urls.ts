@@ -12,16 +12,22 @@ export function termImageUrl(fileName: string): string {
   return `${QWS_SCHEME}://term/${encodeURIComponent(fileName)}`;
 }
 
+/** 词条缩略图 URL：`qws://term-thumb/<原文件名>`（首次请求时生成）。 */
+export function termThumbnailUrl(fileName: string): string {
+  return `${QWS_SCHEME}://term-thumb/${encodeURIComponent(fileName)}`;
+}
+
 export type ParsedQwsUrl =
   | { kind: 'character'; characterId: string; fileName: string }
-  | { kind: 'term'; fileName: string };
+  | { kind: 'term'; fileName: string }
+  | { kind: 'term-thumb'; fileName: string };
 
-/** 文件名安全校验：拒绝空、路径分隔符、`.`、`..`、隐藏文件与超长名。 */
+/** 文件名安全校验：拒绝空、路径分隔符、`.`、`..`、隐藏文件、Windows 非法字符与超长名。 */
 export function isSafeFileName(name: string): boolean {
   if (!name || name.length > 255) return false;
   if (name === '.' || name === '..') return false;
   if (name.startsWith('.')) return false;
-  if (/[\\/]/.test(name)) return false;
+  if (/[\\/:*?"<>|]/.test(name)) return false;
   if (/[\u0000-\u001f]/.test(name)) return false;
   return true;
 }
@@ -57,6 +63,12 @@ export function parseQwsUrl(raw: string): ParsedQwsUrl | null {
     const [fileName] = decoded;
     if (!fileName) return null;
     return { kind: 'term', fileName };
+  }
+  if (url.hostname === 'term-thumb') {
+    if (decoded.length !== 1) return null;
+    const [fileName] = decoded;
+    if (!fileName) return null;
+    return { kind: 'term-thumb', fileName };
   }
   return null;
 }

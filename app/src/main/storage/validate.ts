@@ -484,12 +484,17 @@ function parseReferenceImage(raw: unknown, fieldPath: string): TermReferenceImag
   const record = recordOf(raw, fieldPath);
   const fileName = stringOf(record.fileName, `${fieldPath}.fileName`, { maxLength: 255 });
   if (!isSafeFileName(fileName)) fail(`${fieldPath}.fileName`, '文件名不安全');
-  return {
+  const image: TermReferenceImage = {
     fileName,
     originalName: stringOf(record.originalName ?? '', `${fieldPath}.originalName`, {
       allowEmpty: true,
     }),
   };
+  // 08 §3.3：addedAt 可选；有值必须是合法 ISO，缺失不报错、不补默认值。
+  if (record.addedAt !== undefined) {
+    image.addedAt = isoDateOf(record.addedAt, `${fieldPath}.addedAt`);
+  }
+  return image;
 }
 
 export function validateTerm(raw: unknown, expectedId?: string): Term {

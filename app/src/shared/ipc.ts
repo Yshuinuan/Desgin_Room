@@ -201,6 +201,93 @@ export interface TermReferencesResult {
   references: TermReferenceLocation[];
 }
 
+/* ------------------------------- 词条图库（08） ------------------------------ */
+
+export interface ImageLibraryReference {
+  termId: Id;
+  termName: string;
+}
+
+/** 图库的一张图：磁盘文件 ∪ 词条引用（missing 时没有磁盘文件）。 */
+export interface ImageLibraryItem {
+  fileName: string;
+  originalName: string;
+  /** 词条引用了但磁盘上不存在。 */
+  missing: boolean;
+  sizeBytes?: number;
+  /** 文件系统修改时间（ISO）。 */
+  mtime?: string;
+  /** 引用它的词条里最大的 addedAt；都没有时用 mtime。 */
+  addedAt?: string;
+  references: ImageLibraryReference[];
+  /** 磁盘存在时给懒加载缩略图 URL；missing 为 null。 */
+  thumbnailUrl: string | null;
+}
+
+export interface ImageLibraryResult {
+  images: ImageLibraryItem[];
+  orphanCount: number;
+}
+
+export interface AssignImagesInput {
+  fileNames: string[];
+  termIds: Id[];
+  /**
+   * 可选：fileName → 原文件名（P3d 从 import 结果带过来）。
+   * 缺省回退：已有引用的 originalName → fileName。
+   */
+  originalNames?: Record<string, string>;
+}
+
+export interface AssignImagesTermResult {
+  term: Term;
+  /** 本次新加进去的 fileName。 */
+  added: string[];
+  /** 已经关联过、跳过的 fileName。 */
+  skipped: string[];
+}
+
+export interface AssignImagesResult {
+  updated: AssignImagesTermResult[];
+  addedCount: number;
+  skippedCount: number;
+}
+
+export interface RemoveImageInput {
+  termId: Id;
+  fileName: string;
+}
+
+export interface RemoveImageResult {
+  removed: boolean;
+  term: Term;
+}
+
+export interface DeleteImagesInput {
+  fileNames: string[];
+}
+
+export interface DeleteImagesFailure {
+  fileName: string;
+  message: string;
+}
+
+export interface DeleteImagesResult {
+  /** 实际删掉的原图文件名。 */
+  deleted: string[];
+  /** 请求删除时磁盘上已经不存在的文件名（引用仍会被清掉）。 */
+  missing: string[];
+  failures: DeleteImagesFailure[];
+}
+
+/** 词条图库数据能力（P3d 用；QwsApi.terms 上对应方法为可选以兼容旧测试桩）。 */
+export interface TermGalleryApi {
+  imageLibrary(): Promise<ApiResult<ImageLibraryResult>>;
+  assignImages(input: AssignImagesInput): Promise<ApiResult<AssignImagesResult>>;
+  removeImage(input: RemoveImageInput): Promise<ApiResult<RemoveImageResult>>;
+  deleteImages(input: DeleteImagesInput): Promise<ApiResult<DeleteImagesResult>>;
+}
+
 /* ---------------------------------- 导出 --------------------------------- */
 
 export interface WriteReportImage {
@@ -270,6 +357,11 @@ export interface QwsApi {
     remove(termId: Id): Promise<ApiResult<null>>;
     references(termId: Id): Promise<ApiResult<TermReferencesResult>>;
     importImage(payload: ImportImagePayload): Promise<ApiResult<ImportedImage>>;
+    /** 词条图库（08）：可选，P3d 用 requireTermGalleryApi 取。 */
+    imageLibrary?(): Promise<ApiResult<ImageLibraryResult>>;
+    assignImages?(input: AssignImagesInput): Promise<ApiResult<AssignImagesResult>>;
+    removeImage?(input: RemoveImageInput): Promise<ApiResult<RemoveImageResult>>;
+    deleteImages?(input: DeleteImagesInput): Promise<ApiResult<DeleteImagesResult>>;
   };
   templates: {
     getAll(): Promise<ApiResult<ChecklistTemplate[]>>;
@@ -293,4 +385,18 @@ export interface QwsApi {
 export function requireKindsApi(api: QwsApi): KindsApi {
   if (!api.kinds) throw new Error('当前预加载未提供品类配置接口，请更新到 v3');
   return api.kinds;
+}
+
+/** 取词条图库 API；旧 preload / 测试桩没有这些方法时给可读错误。 */
+export function requireTermGalleryApi(api: QwsApi): TermGalleryApi {
+  const terms = api.terms;
+  if (!terms.imageLibrary || !terms.assignImages || !terms.removeImage || !terms.deleteImages) {
+    throw new Error('当前预加载未提供词条图库接口，请更新到 2.1');
+  }
+  return {
+    imageLibrary: () => terms.imageLibrary!(),
+    assignImages: (input) => terms.assignImages!(input),
+    removeImage: (input) => terms.removeImage!(input),
+    deleteImages: (input) => terms.deleteImages!(input),
+  };
 }

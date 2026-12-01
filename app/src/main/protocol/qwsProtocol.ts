@@ -1,8 +1,9 @@
 /**
- * `qws://` 图片协议（R9）：只允许访问数据根下的角色图片与词条图片目录，拒绝路径穿越。
+ * `qws://` 图片协议（R9）：只允许访问数据根下的收藏品图片、词条图片与词条缩略图目录，拒绝路径穿越。
  * URL 形如：
- * - `qws://character/<角色 id>/<文件名>`
+ * - `qws://character/<收藏品 id>/<文件名>`
  * - `qws://term/<文件名>`
+ * - `qws://term-thumb/<文件名>`（首次请求按需生成缩略图）
  */
 
 import { net } from 'electron';
@@ -19,6 +20,7 @@ import {
 import { fileExtension } from '../../shared/ids';
 import { parseQwsUrl } from '../../shared/urls';
 import type { CharacterRepository } from '../storage/characterRepo';
+import { getThumbnailStore, type ThumbnailStore } from '../storage/thumbnails';
 
 function notFound(): Response {
   return new Response('Not Found', {
@@ -34,7 +36,7 @@ export async function resolveQwsFile(
   rawUrl: string,
 ): Promise<string | null> {
   const parsed = parseQwsUrl(rawUrl);
-  if (!parsed) return null;
+  if (!parsed || parsed.kind === 'term-thumb') return null;
 
   let baseDir: string;
   let fileName: string;
@@ -60,29 +62,28 @@ export async function resolveQwsFile(
   }
 }
 
-/** 供 `protocol.handle` 使用的请求处理函数。 */
-export async function handleQwsRequest(
+/** `qws://term-thumb/<fileName>` → 缩略图缓存路径（按需生成）；只允许图片池根目录文件名。 */
+export async function resolveTermThumbnailFile(
   root: string,
-  characters: CharacterRepository,
-  request: Request,
-): Promise<Response> {
-  const debug = Boolean(process.env.QWS_SMOKE_DIR);
-  if (debug) console.log('[qws-protocol] 请求：', request.url);
-  const filePath = await resolveQwsFile(root, characters, request.url);
-  if (!filePath) {
-    if (debug) console.log('[qws-protocol] 404：', request.url);
-    return notFound();
+  rawUrl: string,
+  store: ThumbnailStore = getThumbnailStore(root),
+): Promise<string | null> {
+  const parsed = parseQwsUrl(rawUrl);
+  if (!parsed || parsed.kind !== 'term-thumb') return null;
+  try {
+    return await store.ensure(parsed.fileName);
+  } catch {
+    return null;
   }
-  if (debug) console.log('[qws-protocol] 文件：', filePath);
+}
 
+async function serveFile(filePath: string, mime: string, debug: boolean): Promise<Response> {
   try {
     const upstream = await net.fetch(pathToFileURL(filePath).toString());
     if (!upstream.ok) {
       if (debug) console.log('[qws-protocol] upstream 非 200：', upstream.status);
       return notFound();
     }
-    const extension = fileExtension(filePath);
-    const mime = IMAGE_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream';
     const headers = new Headers(upstream.headers);
     headers.set('content-type', mime);
     // 文件内容哈希进了文件名，可安全长缓存
@@ -93,4 +94,40 @@ export async function handleQwsRequest(
     if (debug) console.log('[qws-protocol] 失败：', String(error));
     return notFound();
   }
+}
+
+/** 供 `protocol.handle` 使用的请求处理函数。 */
+export async function handleQwsRequest(
+  root: string,
+  characters: CharacterRepository,
+  request: Request,
+): Promise<Response> {
+  const debug = Boolean(process.env.QWS_SMOKE_DIR);
+  if (debug) console.log('[qws-protocol] 请求：', request.url);
+
+  const parsed = parseQwsUrl(request.url);
+  if (parsed?.kind === 'term-thumb') {
+    let thumbPath: string | null = null;
+    try {
+      thumbPath = await getThumbnailStore(root).ensure(parsed.fileName);
+    } catch {
+      thumbPath = null;
+    }
+    if (!thumbPath) {
+      if (debug) console.log('[qws-protocol] 缩略图 404：', request.url);
+      return notFound();
+    }
+    if (debug) console.log('[qws-protocol] 缩略图文件：', thumbPath);
+    return serveFile(thumbPath, 'image/jpeg', debug);
+  }
+
+  const filePath = await resolveQwsFile(root, characters, request.url);
+  if (!filePath) {
+    if (debug) console.log('[qws-protocol] 404：', request.url);
+    return notFound();
+  }
+  if (debug) console.log('[qws-protocol] 文件：', filePath);
+  const extension = fileExtension(filePath);
+  const mime = IMAGE_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream';
+  return serveFile(filePath, mime, debug);
 }

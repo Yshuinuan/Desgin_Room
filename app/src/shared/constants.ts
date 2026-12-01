@@ -18,6 +18,8 @@ export const DIR_LEGACY_CHARACTERS = '角色';
 export const DIR_LEGACY_BACKUP = '角色-v1备份';
 export const DIR_TERMS = '词条';
 export const DIR_IMAGES = '图片';
+/** 词条图片池的缩略图缓存目录（08 §3.4；不参与待归类扫描）。 */
+export const DIR_THUMBNAILS = '缩略图';
 /** 旧模板目录：只读合并用，v3 起不再作为数据源。 */
 export const DIR_TEMPLATES = '模板';
 export const DIR_EXPORTS = '导出';
@@ -51,6 +53,15 @@ export const MAX_TERM_KIND_ID_LENGTH = 64;
 export const REPORT_ROW_THRESHOLD = 32;
 export const CONTAINER_COLOR_COUNT = 8;
 export const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const;
+/**
+ * 能稳定走 Electron nativeImage 生成缩略图的格式（08 §3.4）。
+ * 2.1 真机实测：png/jpg 可解码缩放；webp/gif 的 nativeImage 结果为空，保持不返回 URL。
+ */
+export const THUMBNAIL_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const;
+export const THUMBNAIL_MAX_EDGE = 320;
+export const THUMBNAIL_JPEG_QUALITY = 80;
+/** 同时生成缩略图的上限，避免一屏懒加载时一次性解码过多原图。 */
+export const THUMBNAIL_CONCURRENCY = 2;
 
 export const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -187,6 +198,10 @@ export const IPC_CHANNELS = {
   termsRemove: 'qws:terms:remove',
   termsReferences: 'qws:terms:references',
   termsImportImage: 'qws:terms:import-image',
+  termsImageLibrary: 'qws:terms:image-library',
+  termsAssignImages: 'qws:terms:assign-images',
+  termsRemoveImage: 'qws:terms:remove-image',
+  termsDeleteImages: 'qws:terms:delete-images',
   kindsList: 'qws:kinds:list',
   kindsCreate: 'qws:kinds:create',
   kindsUpdate: 'qws:kinds:update',

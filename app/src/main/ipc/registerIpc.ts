@@ -13,12 +13,15 @@ import {
 } from '../../shared/constants';
 import type {
   AppInfo,
+  AssignImagesInput,
   CharacterBundle,
   CreateCharacterInput,
   CreateKindInput,
+  DeleteImagesInput,
   ImagePickResult,
   ImportImagePayload,
   ImportTarget,
+  RemoveImageInput,
   SaveCharacterPayload,
   TermInput,
   UpdateKindInput,
@@ -254,6 +257,34 @@ export function registerIpc(context: IpcContext): void {
     context,
     IPC_CHANNELS.termsImportImage,
     (payload) => service.images.importBytes({ kind: 'term' }, payload),
+  );
+
+  register<[], Awaited<ReturnType<QwsService['terms']['imageLibrary']>>>(
+    IPC_CHANNELS.termsImageLibrary,
+    () => service.terms.imageLibrary(),
+  );
+
+  registerWrite<[AssignImagesInput], Awaited<ReturnType<QwsService['terms']['assignImages']>>>(
+    context,
+    IPC_CHANNELS.termsAssignImages,
+    (input) => service.terms.assignImages(input),
+  );
+
+  registerWrite<[RemoveImageInput], Awaited<ReturnType<QwsService['terms']['removeImage']>>>(
+    context,
+    IPC_CHANNELS.termsRemoveImage,
+    (input) => {
+      if (typeof input?.termId !== 'string' || typeof input?.fileName !== 'string') {
+        throw new QwsError('INVALID_INPUT', '移除图片缺少 termId/fileName');
+      }
+      return service.terms.removeImage(input.termId, input.fileName);
+    },
+  );
+
+  registerWrite<[DeleteImagesInput], Awaited<ReturnType<QwsService['terms']['deleteImages']>>>(
+    context,
+    IPC_CHANNELS.termsDeleteImages,
+    (input) => service.terms.deleteImages(input),
   );
 
   /* --------------------------------- 品类 --------------------------------- */

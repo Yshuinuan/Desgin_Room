@@ -1,16 +1,43 @@
-/** 词条仓库：全局唯一、引用扫描、删除保护、参考图目录（R10、R4）。 */
+/** 词条仓库：全局唯一、引用扫描、删除保护、参考图目录、图库扫描/归类/删图（R10、R4、08）。 */
 
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DIR_IMAGES, DIR_TERMS, LEGACY_TERM_KIND_IDS } from '../../shared/constants';
+import {
+  ALLOWED_IMAGE_EXTENSIONS,
+  DIR_IMAGES,
+  DIR_TERMS,
+  LEGACY_TERM_KIND_IDS,
+  THUMBNAIL_IMAGE_EXTENSIONS,
+} from '../../shared/constants';
 import { normalizeTermName, scanTermReferences } from '../../shared/domain';
-import { createId, sanitizeFileBaseName, shortId } from '../../shared/ids';
-import type { KindConfig, Term, TermReferenceScan, TermWithStats } from '../../shared/types';
-import type { TermInput, TermSaveResult } from '../../shared/ipc';
+import { createId, fileExtension, sanitizeFileBaseName, shortId } from '../../shared/ids';
+import type {
+  KindConfig,
+  Term,
+  TermReferenceImage,
+  TermReferenceScan,
+  TermWithStats,
+} from '../../shared/types';
+import type {
+  AssignImagesInput,
+  AssignImagesResult,
+  AssignImagesTermResult,
+  DeleteImagesInput,
+  DeleteImagesResult,
+  DeleteImagesFailure,
+  ImageLibraryItem,
+  ImageLibraryReference,
+  ImageLibraryResult,
+  RemoveImageResult,
+  TermInput,
+  TermSaveResult,
+} from '../../shared/ipc';
+import { isSafeFileName, termThumbnailUrl } from '../../shared/urls';
 import type { CharacterScanResult } from './characterRepo';
-import { readJsonFile, writeJsonFile } from './atomic';
+import { fileExists, readJsonFile, writeJsonFile } from './atomic';
 import { QwsError, errorMessage } from './errors';
+import { getThumbnailStore } from './thumbnails';
 import { validateTerm } from './validate';
 
 const LEGACY_TERM_KINDS = new Set<string>(LEGACY_TERM_KIND_IDS);
@@ -26,15 +53,56 @@ interface TermFile {
   filePath: string;
 }
 
+/**
+ * 编辑词条时只更新 fileName/originalName，不能把已有 addedAt 丢掉（08 §3.3）。
+ * 只对同一个 fileName 保留旧字段；input 里没有的图视为用户移除，不自动加回。
+ */
+function mergeReferenceImages(
+  images: readonly TermReferenceImage[],
+  existing?: readonly TermReferenceImage[],
+): TermReferenceImage[] {
+  const previous = new Map((existing ?? []).map((image) => [image.fileName, image]));
+  return images.map((image) => {
+    const before = previous.get(image.fileName);
+    const merged: TermReferenceImage = {
+      fileName: image.fileName,
+      originalName: image.originalName || before?.originalName || '',
+    };
+    const addedAt = image.addedAt ?? before?.addedAt;
+    if (addedAt) merged.addedAt = addedAt;
+    return merged;
+  });
+}
+
+function isThumbnailSupported(fileName: string): boolean {
+  return (THUMBNAIL_IMAGE_EXTENSIONS as readonly string[]).includes(fileExtension(fileName));
+}
+
+function latestAddedAt(values: readonly string[] | undefined): string | undefined {
+  if (!values || values.length === 0) return undefined;
+  let latest: string | undefined;
+  let latestTime = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    const time = Date.parse(value);
+    if (Number.isFinite(time) && time > latestTime) {
+      latestTime = time;
+      latest = value;
+    }
+  }
+  return latest;
+}
+
 export class TermRepository {
   private readonly termsDir: string;
   private readonly imagesDir: string;
+  private readonly root: string;
 
   constructor(
     root: string,
     private readonly scanCharacterDocs: () => Promise<CharacterScanResult>,
     private readonly getKinds: () => Promise<KindConfig[]> = async () => [],
   ) {
+    this.root = root;
     this.termsDir = path.join(root, DIR_TERMS);
     this.imagesDir = path.join(this.termsDir, DIR_IMAGES);
   }
@@ -74,6 +142,226 @@ export class TermRepository {
     return terms.map((term) => ({ ...term, referenceCount: counts.get(term.id) ?? 0 }));
   }
 
+  /**
+   * 词条图库数据（08 §3.2）：磁盘图片 ∪ 词条引用。
+   * 只 readdir 一次 + 读全部词条 JSON + 每张图 stat；不读原图，不生成缩略图。
+   */
+  async imageLibrary(): Promise<ImageLibraryResult> {
+    const [files, pool] = await Promise.all([this.loadAllFiles(), this.readImagePool()]);
+    const references = new Map<string, ImageLibraryReference[]>();
+    const originalNames = new Map<string, string>();
+    const addedAts = new Map<string, string[]>();
+
+    for (const { term } of files) {
+      for (const image of term.images) {
+        const list = references.get(image.fileName) ?? [];
+        if (!list.some((reference) => reference.termId === term.id)) {
+          list.push({ termId: term.id, termName: term.name });
+        }
+        references.set(image.fileName, list);
+        if (image.originalName.trim() && !originalNames.has(image.fileName)) {
+          originalNames.set(image.fileName, image.originalName.trim());
+        }
+        if (image.addedAt) {
+          const times = addedAts.get(image.fileName) ?? [];
+          times.push(image.addedAt);
+          addedAts.set(image.fileName, times);
+        }
+      }
+    }
+
+    const names = new Set<string>([...pool.keys(), ...references.keys()]);
+    const images: ImageLibraryItem[] = [];
+    for (const fileName of names) {
+      const stats = pool.get(fileName);
+      const missing = !stats;
+      const image: ImageLibraryItem = {
+        fileName,
+        originalName: originalNames.get(fileName) ?? fileName,
+        missing,
+        references: references.get(fileName) ?? [],
+        thumbnailUrl:
+          !missing && isThumbnailSupported(fileName) ? termThumbnailUrl(fileName) : null,
+      };
+      if (stats) {
+        image.sizeBytes = stats.sizeBytes;
+        image.mtime = stats.mtime;
+      }
+      const addedAt = latestAddedAt(addedAts.get(fileName)) ?? stats?.mtime;
+      if (addedAt) image.addedAt = addedAt;
+      images.push(image);
+    }
+    images.sort((a, b) => a.fileName.localeCompare(b.fileName, 'zh-Hans-CN'));
+    return {
+      images,
+      orphanCount: images.filter((image) => !image.missing && image.references.length === 0).length,
+    };
+  }
+
+  /**
+   * 批量归类（08 §3.2/R3）：同一批图 × 多个词条。
+   * 先校验全部文件和词条，再写；已存在的图跳过，不覆盖 addedAt/originalName。
+   */
+  async assignImages(input: AssignImagesInput): Promise<AssignImagesResult> {
+    const fileNames = [...new Set((input?.fileNames ?? []).filter((name) => typeof name === 'string'))];
+    const termIds = [...new Set((input?.termIds ?? []).filter((id) => typeof id === 'string'))];
+    if (fileNames.length === 0 || termIds.length === 0) {
+      return { updated: [], addedCount: 0, skippedCount: 0 };
+    }
+
+    const missingFiles: string[] = [];
+    for (const fileName of fileNames) {
+      if (!this.isPoolImageName(fileName) || !(await this.isPoolFile(fileName))) {
+        missingFiles.push(fileName);
+      }
+    }
+    if (missingFiles.length > 0) {
+      throw new QwsError('NOT_FOUND', `图片不存在：${missingFiles.join('、')}`, {
+        missing: missingFiles,
+      });
+    }
+
+    const files = await this.loadAllFiles();
+    const byId = new Map(files.map((file) => [file.term.id, file]));
+    const missingTermIds = termIds.filter((termId) => !byId.has(termId));
+    if (missingTermIds.length > 0) {
+      throw new QwsError('NOT_FOUND', `词条不存在：${missingTermIds.join('、')}`, {
+        missingTermIds,
+      });
+    }
+
+    const existingNames = new Map<string, string>();
+    for (const { term } of files) {
+      for (const image of term.images) {
+        if (image.originalName.trim() && !existingNames.has(image.fileName)) {
+          existingNames.set(image.fileName, image.originalName.trim());
+        }
+      }
+    }
+    const now = new Date().toISOString();
+    const updated: AssignImagesTermResult[] = [];
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    for (const termId of termIds) {
+      const file = byId.get(termId) as TermFile;
+      const term = file.term;
+      const known = new Set(term.images.map((image) => image.fileName));
+      const images = [...term.images];
+      const added: string[] = [];
+      const skipped: string[] = [];
+
+      for (const fileName of fileNames) {
+        if (known.has(fileName)) {
+          skipped.push(fileName);
+          continue;
+        }
+        const mapped = input.originalNames?.[fileName];
+        const originalName =
+          (typeof mapped === 'string' ? mapped.trim() : '') ||
+          existingNames.get(fileName) ||
+          fileName;
+        images.push({ fileName, originalName, addedAt: now });
+        known.add(fileName);
+        added.push(fileName);
+      }
+
+      if (added.length > 0) {
+        const validated = validateTerm({ ...term, images, updatedAt: now }, term.id);
+        await writeJsonFile(file.filePath, validated);
+        updated.push({ term: validated, added, skipped });
+      } else {
+        updated.push({ term, added: [], skipped });
+      }
+      addedCount += added.length;
+      skippedCount += skipped.length;
+    }
+
+    return { updated, addedCount, skippedCount };
+  }
+
+  /** 从单个词条移除关联（08 R4）；文件与缩略图不动，图本来没关联则 no-op。 */
+  async removeImage(termId: string, fileName: string): Promise<RemoveImageResult> {
+    if (!isSafeFileName(fileName)) {
+      throw new QwsError('INVALID_INPUT', `文件名不合法：${String(fileName)}`, { fileName });
+    }
+    const files = await this.loadAllFiles();
+    const target = files.find((file) => file.term.id === termId);
+    if (!target) throw new QwsError('NOT_FOUND', `词条不存在：${termId}`, { termId });
+    if (!target.term.images.some((image) => image.fileName === fileName)) {
+      return { removed: false, term: target.term };
+    }
+
+    const now = new Date().toISOString();
+    const images = target.term.images.filter((image) => image.fileName !== fileName);
+    const validated = validateTerm({ ...target.term, images, updatedAt: now }, target.term.id);
+    await writeJsonFile(target.filePath, validated);
+    return { removed: true, term: validated };
+  }
+
+  /**
+   * 彻底删除图片（08 R4）：从所有词条移除关联 + 删原图 + 删缩略图。
+   * 逐文件尽量处理；先写入词条变更，再删磁盘，避免留下悬空引用。
+   */
+  async deleteImages(input: DeleteImagesInput): Promise<DeleteImagesResult> {
+    const requested = [...new Set((input?.fileNames ?? []).filter((name) => typeof name === 'string'))];
+    const result: DeleteImagesResult = { deleted: [], missing: [], failures: [] };
+    if (requested.length === 0) return result;
+
+    const failures: DeleteImagesFailure[] = [];
+    const safeFiles: string[] = [];
+    for (const fileName of requested) {
+      if (!this.isPoolImageName(fileName)) {
+        failures.push({ fileName, message: '文件名不合法或不是支持的图片格式' });
+        continue;
+      }
+      safeFiles.push(fileName);
+    }
+    if (safeFiles.length === 0) {
+      result.failures = failures;
+      return result;
+    }
+
+    const files = await this.loadAllFiles();
+    const removeSet = new Set(safeFiles);
+    const now = new Date().toISOString();
+    const changed: TermFile[] = [];
+    for (const file of files) {
+      if (!file.term.images.some((image) => removeSet.has(image.fileName))) continue;
+      const images = file.term.images.filter((image) => !removeSet.has(image.fileName));
+      changed.push({
+        term: validateTerm({ ...file.term, images, updatedAt: now }, file.term.id),
+        filePath: file.filePath,
+      });
+    }
+    for (const file of changed) {
+      await writeJsonFile(file.filePath, file.term);
+    }
+
+    const thumbnails = getThumbnailStore(this.root);
+    for (const fileName of safeFiles) {
+      const imagePath = path.join(this.imagesDir, fileName);
+      try {
+        if (await fileExists(imagePath)) {
+          await rm(imagePath, { force: true });
+          result.deleted.push(fileName);
+        } else {
+          result.missing.push(fileName);
+        }
+      } catch (error) {
+        failures.push({ fileName, message: errorMessage(error) });
+        continue;
+      }
+      try {
+        await thumbnails.remove(fileName);
+      } catch (error) {
+        failures.push({ fileName, message: `缩略图删除失败：${errorMessage(error)}` });
+      }
+    }
+    result.failures = failures;
+    return result;
+  }
+
   async save(input: TermInput, options: TermSaveOptions = {}): Promise<TermSaveResult> {
     const name = (input?.name ?? '').trim();
     if (name.length === 0) throw new QwsError('INVALID_INPUT', '词条名称不能为空');
@@ -108,7 +396,10 @@ export class TermRepository {
       kind,
       summary: input.summary ?? existing?.term.summary ?? '',
       points: [...(input.points ?? existing?.term.points ?? [])],
-      images: [...(input.images ?? existing?.term.images ?? [])],
+      images: mergeReferenceImages(
+        input.images ?? existing?.term.images ?? [],
+        existing?.term.images,
+      ),
       createdAt: existing?.term.createdAt ?? now.toISOString(),
       updatedAt: now.toISOString(),
     };
@@ -164,9 +455,11 @@ export class TermRepository {
       if (file.term.id === termId) continue;
       for (const image of file.term.images) usedByOthers.add(image.fileName);
     }
+    const thumbnails = getThumbnailStore(this.root);
     for (const image of target.term.images) {
       if (usedByOthers.has(image.fileName)) continue;
       await rm(path.join(this.imagesDir, image.fileName), { force: true }).catch(() => undefined);
+      await thumbnails.remove(image.fileName).catch(() => undefined);
     }
   }
 
@@ -189,6 +482,66 @@ export class TermRepository {
 
   private fileNameFor(term: Term): string {
     return `${sanitizeFileBaseName(term.name)}-${shortId(term.id, 8)}.json`;
+  }
+
+  private isPoolImageName(fileName: string): boolean {
+    return (
+      isSafeFileName(fileName) &&
+      (ALLOWED_IMAGE_EXTENSIONS as readonly string[]).includes(fileExtension(fileName))
+    );
+  }
+
+  private async isPoolFile(fileName: string): Promise<boolean> {
+    try {
+      return (await stat(path.join(this.imagesDir, fileName))).isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  /** 图片池根目录（排除 缩略图/ 等目录）；只 stat 元数据，不读原图。 */
+  private async readImagePool(): Promise<Map<string, { sizeBytes: number; mtime: string }>> {
+    const result = new Map<string, { sizeBytes: number; mtime: string }>();
+    let entries;
+    try {
+      entries = await readdir(this.imagesDir, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return result;
+      throw new QwsError('IO_ERROR', `读取词条图片目录失败：${this.imagesDir}`, {
+        path: this.imagesDir,
+      });
+    }
+    const candidates = entries
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          (ALLOWED_IMAGE_EXTENSIONS as readonly string[]).includes(fileExtension(entry.name)),
+      )
+      .map((entry) => entry.name);
+
+    let index = 0;
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const current = index;
+        index += 1;
+        if (current >= candidates.length) return;
+        const fileName = candidates[current];
+        try {
+          const info = await stat(path.join(this.imagesDir, fileName));
+          if (!info.isFile()) continue;
+          result.set(fileName, {
+            sizeBytes: info.size,
+            mtime: info.mtime.toISOString(),
+          });
+        } catch {
+          /* 扫描期间被删除：当作不存在，词条引用会显示 missing。 */
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(64, candidates.length) }, () => worker()),
+    );
+    return result;
   }
 
   /** 旧六值永远可用；其余必须是某个品类 termKinds 里的 id（全局唯一）。 */
@@ -245,9 +598,11 @@ export class TermRepository {
       if (file.term.id === termId) continue;
       for (const image of file.term.images) usedByOthers.add(image.fileName);
     }
+    const thumbnails = getThumbnailStore(this.root);
     for (const image of target.term.images) {
       if (usedByOthers.has(image.fileName)) continue;
       await rm(path.join(this.imagesDir, image.fileName), { force: true }).catch(() => undefined);
+      await thumbnails.remove(image.fileName).catch(() => undefined);
     }
   }
 }

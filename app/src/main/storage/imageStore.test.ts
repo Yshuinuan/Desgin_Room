@@ -1,4 +1,4 @@
-﻿import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -148,6 +148,19 @@ describe('图片入库（R8）', () => {
     const stored = path.join(await characterImagesDir(id), imported.fileName);
     expect(await fileExists(stored)).toBe(true);
     expect(await readFile(stored)).toEqual(Buffer.from(sourceBytes));
+  });
+
+  it('词条池同内容重复入库去重，只占一份空间', async () => {
+    const payload = {
+      originalName: '共享参考.png',
+      bytes: new Uint8Array([7, 7, 7]),
+      pixelWidth: 10,
+      pixelHeight: 10,
+    };
+    const first = await images.importBytes({ kind: 'term' }, payload);
+    const second = await images.importBytes({ kind: 'term' }, payload);
+    expect(second.fileName).toBe(first.fileName);
+    expect(await readdir(path.join(root, '词条', '图片'))).toEqual([first.fileName]);
   });
 
   it('词条参考图入库到 词条/图片，URL 为 qws://term/', async () => {

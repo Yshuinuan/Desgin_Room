@@ -272,10 +272,12 @@ export type LegacyTermKind =
   | 'pattern'
   | 'other';
 
-/** 词条参考图：入库文件名 + 原文件名（R4）。 */
+/** 词条参考图：入库文件名 + 原文件名 + 可选入库时间（08 §3.3）。 */
 export interface TermReferenceImage {
   fileName: string;
   originalName: string;
+  /** 这张图归到该词条的时间；旧数据缺失合法，缺失时图库用文件 mtime 兜底。 */
+  addedAt?: IsoDateTime;
 }
 
 /** 词条，持久化在 `词条/<可读名>-<id8>.json`（01 §9.2）。 */

@@ -9,15 +9,22 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ApiResult,
   AppInfo,
+  AssignImagesInput,
+  AssignImagesResult,
   CharacterBundle,
   CharacterFolderFailure,
   CreateCharacterInput,
   CreateKindInput,
+  DeleteImagesInput,
+  DeleteImagesResult,
+  ImageLibraryResult,
   ImagePickResult,
   ImportedImage,
   ImportImagePayload,
   ImportTarget,
   QwsApi,
+  RemoveImageInput,
+  RemoveImageResult,
   SaveCharacterPayload,
   SaveResult,
   TermInput,
@@ -54,6 +61,10 @@ const CHANNELS = {
   termsRemove: 'qws:terms:remove',
   termsReferences: 'qws:terms:references',
   termsImportImage: 'qws:terms:import-image',
+  termsImageLibrary: 'qws:terms:image-library',
+  termsAssignImages: 'qws:terms:assign-images',
+  termsRemoveImage: 'qws:terms:remove-image',
+  termsDeleteImages: 'qws:terms:delete-images',
   kindsList: 'qws:kinds:list',
   kindsCreate: 'qws:kinds:create',
   kindsUpdate: 'qws:kinds:update',
@@ -122,6 +133,13 @@ const api: QwsApi = {
     references: (termId: string) => invoke<TermReferencesResult>(CHANNELS.termsReferences, termId),
     importImage: (payload: ImportImagePayload) =>
       invoke<ImportedImage>(CHANNELS.termsImportImage, payload),
+    imageLibrary: () => invoke<ImageLibraryResult>(CHANNELS.termsImageLibrary),
+    assignImages: (input: AssignImagesInput) =>
+      invoke<AssignImagesResult>(CHANNELS.termsAssignImages, input),
+    removeImage: (input: RemoveImageInput) =>
+      invoke<RemoveImageResult>(CHANNELS.termsRemoveImage, input),
+    deleteImages: (input: DeleteImagesInput) =>
+      invoke<DeleteImagesResult>(CHANNELS.termsDeleteImages, input),
   },
   templates: {
     getAll: () => invoke<ChecklistTemplate[]>(CHANNELS.templatesGetAll),
