@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { FILE_TERM_IMAGE_NAMES } from '../../shared/constants';
 import { createTempRoot, removeTempRoot } from '../../test-utils/tempRoot';
 import { fileExists } from './atomic';
 import { CharacterRepository } from './characterRepo';
@@ -160,7 +161,9 @@ describe('图片入库（R8）', () => {
     const first = await images.importBytes({ kind: 'term' }, payload);
     const second = await images.importBytes({ kind: 'term' }, payload);
     expect(second.fileName).toBe(first.fileName);
-    expect(await readdir(path.join(root, '词条', '图片'))).toEqual([first.fileName]);
+    const files = await readdir(path.join(root, '词条', '图片'));
+    expect(files.filter((name) => name !== FILE_TERM_IMAGE_NAMES)).toEqual([first.fileName]);
+    expect(files).toContain(FILE_TERM_IMAGE_NAMES);
   });
 
   it('词条参考图入库到 词条/图片，URL 为 qws://term/', async () => {
@@ -170,6 +173,8 @@ describe('图片入库（R8）', () => {
     );
     expect(imported.fileName).toMatch(/^参考图-[0-9a-f]{8}\.webp$/);
     expect(imported.url.startsWith('qws://term/')).toBe(true);
-    expect(await readdir(path.join(root, '词条', '图片'))).toEqual([imported.fileName]);
+    const files = await readdir(path.join(root, '词条', '图片'));
+    expect(files.filter((name) => name !== FILE_TERM_IMAGE_NAMES)).toEqual([imported.fileName]);
+    expect(files).toContain(FILE_TERM_IMAGE_NAMES);
   });
 });

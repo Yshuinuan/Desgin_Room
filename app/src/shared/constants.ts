@@ -20,6 +20,8 @@ export const DIR_TERMS = '词条';
 export const DIR_IMAGES = '图片';
 /** 词条图片池的缩略图缓存目录（08 §3.4；不参与待归类扫描）。 */
 export const DIR_THUMBNAILS = '缩略图';
+/** 词条图片池的原始文件名 sidecar（P0e；不是图片，不参与图库扫描）。 */
+export const FILE_TERM_IMAGE_NAMES = '原始名.json';
 /** 旧模板目录：只读合并用，v3 起不再作为数据源。 */
 export const DIR_TEMPLATES = '模板';
 export const DIR_EXPORTS = '导出';

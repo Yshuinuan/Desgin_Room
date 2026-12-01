@@ -17,7 +17,8 @@ import type { ImportedImage } from '../../shared/ipc';
 import { characterImageUrl, termImageUrl } from '../../shared/urls';
 import { fileExists, writeBinaryFile } from './atomic';
 import type { CharacterRepository } from './characterRepo';
-import { QwsError } from './errors';
+import { QwsError, errorMessage } from './errors';
+import { getTermImageNameStore } from './termImageNames';
 
 export interface ImportImageBytesPayload {
   originalName: string;
@@ -78,6 +79,17 @@ export class ImageStore {
     const filePath = path.join(imagesDir, fileName);
     if (!(await fileExists(filePath))) {
       await writeBinaryFile(filePath, data);
+    }
+
+    // P0e：词条池持久化「入库文件名 → 原始文件名」；失败不能丢图。
+    if (target.kind === 'term') {
+      try {
+        await getTermImageNameStore(this.root).setIfMissing(fileName, originalName);
+      } catch (error) {
+        console.warn(
+          `[qws] 原始名 sidecar 写入失败（图片已保留）：${errorMessage(error)}`,
+        );
+      }
     }
 
     const byteSize = data.byteLength;

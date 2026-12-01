@@ -1,4 +1,4 @@
-/** 词条仓库：全局唯一、引用扫描、删除保护、参考图目录、图库扫描/归类/删图（R10、R4、08）。 */
+/** 词条仓库：全局唯一、引用扫描、删除保护、参考图目录、图库扫描/归类/删图、原名 sidecar（R10、R4、08、P0e）。 */
 
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -38,6 +38,7 @@ import type { CharacterScanResult } from './characterRepo';
 import { fileExists, readJsonFile, writeJsonFile } from './atomic';
 import { QwsError, errorMessage } from './errors';
 import { getThumbnailStore } from './thumbnails';
+import { getTermImageNameStore } from './termImageNames';
 import { validateTerm } from './validate';
 
 const LEGACY_TERM_KINDS = new Set<string>(LEGACY_TERM_KIND_IDS);
@@ -147,7 +148,11 @@ export class TermRepository {
    * 只 readdir 一次 + 读全部词条 JSON + 每张图 stat；不读原图，不生成缩略图。
    */
   async imageLibrary(): Promise<ImageLibraryResult> {
-    const [files, pool] = await Promise.all([this.loadAllFiles(), this.readImagePool()]);
+    const [files, pool, sidecarNames] = await Promise.all([
+      this.loadAllFiles(),
+      this.readImagePool(),
+      getTermImageNameStore(this.root).read(),
+    ]);
     const references = new Map<string, ImageLibraryReference[]>();
     const originalNames = new Map<string, string>();
     const addedAts = new Map<string, string[]>();
@@ -177,7 +182,7 @@ export class TermRepository {
       const missing = !stats;
       const image: ImageLibraryItem = {
         fileName,
-        originalName: originalNames.get(fileName) ?? fileName,
+        originalName: originalNames.get(fileName) ?? sidecarNames[fileName] ?? fileName,
         missing,
         references: references.get(fileName) ?? [],
         thumbnailUrl:
@@ -230,16 +235,11 @@ export class TermRepository {
       });
     }
 
-    const existingNames = new Map<string, string>();
-    for (const { term } of files) {
-      for (const image of term.images) {
-        if (image.originalName.trim() && !existingNames.has(image.fileName)) {
-          existingNames.set(image.fileName, image.originalName.trim());
-        }
-      }
-    }
+    const namesStore = getTermImageNameStore(this.root);
+    const sidecarNames = await namesStore.read();
     const now = new Date().toISOString();
     const updated: AssignImagesTermResult[] = [];
+    const sidecarUpdates: Array<[string, string]> = [];
     let addedCount = 0;
     let skippedCount = 0;
 
@@ -247,6 +247,11 @@ export class TermRepository {
       const file = byId.get(termId) as TermFile;
       const term = file.term;
       const known = new Set(term.images.map((image) => image.fileName));
+      const existingNames = new Map(
+        term.images
+          .filter((image) => image.originalName.trim())
+          .map((image) => [image.fileName, image.originalName.trim()] as const),
+      );
       const images = [...term.images];
       const added: string[] = [];
       const skipped: string[] = [];
@@ -260,10 +265,12 @@ export class TermRepository {
         const originalName =
           (typeof mapped === 'string' ? mapped.trim() : '') ||
           existingNames.get(fileName) ||
+          sidecarNames[fileName] ||
           fileName;
         images.push({ fileName, originalName, addedAt: now });
         known.add(fileName);
         added.push(fileName);
+        sidecarUpdates.push([fileName, originalName]);
       }
 
       if (added.length > 0) {
@@ -277,6 +284,11 @@ export class TermRepository {
       skippedCount += skipped.length;
     }
 
+    try {
+      await namesStore.setManyIfMissing(sidecarUpdates);
+    } catch (error) {
+      console.warn(`[qws] 原始名 sidecar 写入失败（词条已保存）：${errorMessage(error)}`);
+    }
     return { updated, addedCount, skippedCount };
   }
 
@@ -359,6 +371,16 @@ export class TermRepository {
       }
     }
     result.failures = failures;
+
+    // 只清 deleted + missing；rm 失败的文件可能还在，sidecar 保留。
+    const sidecarClears = [...result.deleted, ...result.missing];
+    if (sidecarClears.length > 0) {
+      try {
+        await getTermImageNameStore(this.root).remove(sidecarClears);
+      } catch (error) {
+        console.warn(`[qws] 原始名 sidecar 清理失败（图片删除已完成）：${errorMessage(error)}`);
+      }
+    }
     return result;
   }
 
@@ -456,10 +478,26 @@ export class TermRepository {
       for (const image of file.term.images) usedByOthers.add(image.fileName);
     }
     const thumbnails = getThumbnailStore(this.root);
+    const removedNames: string[] = [];
     for (const image of target.term.images) {
       if (usedByOthers.has(image.fileName)) continue;
-      await rm(path.join(this.imagesDir, image.fileName), { force: true }).catch(() => undefined);
+      let removed = true;
+      try {
+        await rm(path.join(this.imagesDir, image.fileName), { force: true });
+      } catch {
+        removed = false;
+      }
       await thumbnails.remove(image.fileName).catch(() => undefined);
+      if (removed) removedNames.push(image.fileName);
+    }
+    if (removedNames.length > 0) {
+      try {
+        await getTermImageNameStore(this.root).remove(removedNames);
+      } catch (error) {
+        console.warn(
+          `[qws] 原始名 sidecar 清理失败（词条删除/seed 清理已完成）：${errorMessage(error)}`,
+        );
+      }
     }
   }
 
@@ -599,10 +637,26 @@ export class TermRepository {
       for (const image of file.term.images) usedByOthers.add(image.fileName);
     }
     const thumbnails = getThumbnailStore(this.root);
+    const removedNames: string[] = [];
     for (const image of target.term.images) {
       if (usedByOthers.has(image.fileName)) continue;
-      await rm(path.join(this.imagesDir, image.fileName), { force: true }).catch(() => undefined);
+      let removed = true;
+      try {
+        await rm(path.join(this.imagesDir, image.fileName), { force: true });
+      } catch {
+        removed = false;
+      }
       await thumbnails.remove(image.fileName).catch(() => undefined);
+      if (removed) removedNames.push(image.fileName);
+    }
+    if (removedNames.length > 0) {
+      try {
+        await getTermImageNameStore(this.root).remove(removedNames);
+      } catch (error) {
+        console.warn(
+          `[qws] 原始名 sidecar 清理失败（词条删除/seed 清理已完成）：${errorMessage(error)}`,
+        );
+      }
     }
   }
 }
